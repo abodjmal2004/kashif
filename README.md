@@ -88,8 +88,10 @@ kashif assets add https://staging.example.com --authorized --tag staging
 kashif assets scan --all          # fingerprint + path discovery (read-only GETs)
 kashif assets posture --all       # headers, TLS, exposed files, leaked emails
 kashif match run                  # which of today's CVEs can hit my assets
-kashif match ls
-kashif report -o report.md         # hand this to a client or your manager
+kashif check --all                # known CVEs for every detected version (OSV.dev)
+kashif poc --asset 1              # public PoCs / Nuclei templates for those CVEs
+kashif triage CVE-2026-142748 --asset 1   # is it usable here? (your LLM)
+kashif report -o report.md        # hand this to a client or your manager
 ```
 
 ```
@@ -105,6 +107,46 @@ When a WAF answers instead of the site, Kashif says so instead of reporting a cl
 warning 1 asset(s) were not readable. If a WAF blocks the scanner, allowlist its
 IP or scan from inside the network.
 ```
+
+## From version to vulnerability
+
+Fingerprinting a site is not the goal; knowing what is actually broken on it is.
+
+**`kashif check`** takes every detected technology *and its exact version* and asks
+[OSV.dev](https://osv.dev) for advisories — including the full WordPress plugin and
+theme history, not just the last two monthly reports. Ranges are filtered locally, so
+"Elementor 3.5.0" reports the CVEs that really apply and "Elementor 3.21.4" does not.
+
+```bash
+kashif check --all
+kashif check 1 --min-severity high --json
+```
+
+**WordPress is enumerated, not guessed.** Slugs come from `/wp-content/plugins/<slug>/`
+and `/wp-content/themes/<slug>/` in the page, and versions from each plugin's
+`readme.txt` (`Stable tag`) or the theme's `style.css`. Core version, theme version and
+plugin versions all end up in `check` and in the report.
+
+**`kashif poc`** surfaces the public artifacts the feed already records for a CVE —
+Nuclei templates and standalone PoCs, with dates and a `working` flag — so you know
+whether an exploit exists before you spend an afternoon reading the advisory.
+
+```bash
+kashif poc CVE-2026-142748
+kashif poc --asset 1 --working
+```
+
+**`kashif triage`** sends the CVE, the public artifacts and your asset's detected
+versions to your configured model and asks for a verdict: likely / unlikely, the
+preconditions, and a *read-only* check that confirms exposure without exploiting
+anything. Any OpenAI-compatible or Anthropic/Gemini/Ollama model works.
+
+```bash
+kashif triage CVE-2026-142748 --asset 1
+```
+
+Kashif still never sends an exploit payload. It tells you where the risk is and how to
+confirm it safely; the decision to act stays with you.
 
 ## Reports
 
@@ -199,6 +241,9 @@ The same values live in `config.yaml` under `http.user_agent`, `http.cookie`,
 | `kashif assets scan [ID] --all [--discover/--no-discover]` | fingerprint, discover paths, recover versions |
 | `kashif assets posture [ID] --all` | security headers, TLS, exposed files, published emails |
 | `kashif match run` / `kashif match ls` | match and inspect results |
+| `kashif check [ID] [--all] [--min-severity X] [--json]` | known CVEs for the detected versions (OSV.dev) |
+| `kashif poc CVE-... / --asset N [--working]` | public PoCs and Nuclei templates |
+| `kashif triage CVE-... --asset N` | LLM verdict: usable here or not, and a safe check |
 | `kashif report [-o FILE] [--format md\|json] [--min-confidence N] [--asset ID]` | export findings grouped by asset |
 | `kashif models ls` / `add` / `test` | manage LLM providers |
 | `kashif ask "..."` | smoke-test your model chain |

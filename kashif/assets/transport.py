@@ -21,10 +21,10 @@ def make_client(cfg: dict[str, Any] | None = None, browser: bool | None = None) 
     if browser is None:
         browser = browser_enabled(cfg)
     if browser:
-        from .browser import BrowserSession
+        from .browser import thread_session
 
         headers = http_headers(cfg) if cfg else {}
-        return BrowserSession.shared(user_agent=headers.get("User-Agent"))
+        return thread_session(user_agent=headers.get("User-Agent"))
     http = cfg.get("http") or {}
     return httpx.Client(
         timeout=http.get("timeout", 10.0),

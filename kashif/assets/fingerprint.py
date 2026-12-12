@@ -23,6 +23,7 @@ from urllib.parse import urlparse, urlunparse
 
 from ..config import load_config
 from ..text import HEADER_NAMES, is_weak_needle
+from .cms import enumerate_cms
 from .probe import VERDICT_OK, VERDICT_UNREACHABLE, classify, recover_version
 from .transport import make_client
 
@@ -196,6 +197,10 @@ def fingerprint(
             for sig in signatures or []:
                 if _signature_hit(sig, title, headers, haystack):
                     _add(tech, f"marker:{sig['needle']}", None, f"signature from {sig['cve_id']}")
+
+            if probe_plugins and "wordpress" in haystack:
+                for item in enumerate_cms(client, result["final_url"], body):
+                    _add(tech, item["name"], item["version"], item["evidence"])
 
             if probe_plugins:
                 plugin_slugs = {sig["needle"] for sig in (signatures or []) if sig["kind"] == "wp_plugin"}

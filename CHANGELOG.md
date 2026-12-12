@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
+Scanning one real WordPress site behind Cloudflare showed that detection was only
+half a product: the tool could name a version but had nothing to say about it.
+
+### Added
+
+- **`kashif check`** — every detected technology *and version* is looked up on
+  OSV.dev, including the full WordPress plugin/theme history that the two-month feed
+  does not cover. Ranges are filtered locally (OSV's server-side matching does not
+  work for the WordPress ecosystems) and CVSS v3 base scores are computed from the
+  vectors. `--min-severity`, `--json`.
+- **WordPress plugin and theme enumeration** — slugs from
+  `/wp-content/plugins|themes/<slug>/`, versions from `readme.txt` (`Stable tag`) and
+  `style.css`, attributed to the subdirectory install they belong to.
+- **`kashif poc`** — surfaces the Nuclei templates and standalone PoCs the feed
+  records for a CVE, with dates and a `working` flag; `--asset` and `--working`.
+- **`kashif triage`** — the configured model judges whether a CVE is usable against
+  one asset, given its detected versions and the public artifacts, and returns a
+  read-only confirmation step. This is the "AI triage" the README promised since
+  0.1.0 but never shipped.
+- The report gained an "OSV findings" section and counter, so version-based findings
+  appear even when the feed has no match.
+
+### Fixed
+
+- **Browser mode was ~8 minutes per scan; now under 2.** Challenge detection polls
+  every 400 ms instead of sleeping 4 s, child paths are fingerprinted in parallel
+  (one browser per thread), and the shared browser is no longer closed after the
+  first request — which had silently disabled path discovery.
+- Plugin/theme versions are also read from the `?ver=` query string when no
+  `readme.txt` is reachable.
+
+### Tests
+
+- 62 tests: CVSS scoring, OSV range filtering, artifact parsing, report sections,
+  plugin/theme enumeration.
+
 ## [0.3.0] - 2026-12-12
 
 Everything here came out of scanning a live Cloudflare-protected WordPress site:

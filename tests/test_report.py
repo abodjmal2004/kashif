@@ -81,3 +81,39 @@ def test_cli_rejects_unknown_format(tmp_path, monkeypatch):
     _seed(tmp_path, monkeypatch)
     result = runner.invoke(app, ["report", "--format", "pdf"])
     assert result.exit_code == 2
+
+
+def test_report_includes_osv_findings_without_matches(monkeypatch, tmp_path):
+    from kashif.db import reset_engine
+    from kashif.report import collect, to_markdown
+
+    monkeypatch.setenv("KASHIF_HOME", str(tmp_path))
+    reset_engine()
+    init_db()
+    with session() as db:
+        asset = Asset(kind="web", value="shop.example.com", authorized=True)
+        asset.meta = {
+            "osv": [
+                {
+                    "id": "CVE-2026-131788",
+                    "cve": "CVE-2026-131788",
+                    "product": "kadence",
+                    "version": "1.2.16",
+                    "severity": "high",
+                    "score": 7.1,
+                    "fixed_in": "1.6.0.1",
+                    "summary": "Kadence theme <= 1.6.0 XSS",
+                    "url": "https://osv.dev/vulnerability/CVE-2026-131788",
+                }
+            ]
+        }
+        db.add(asset)
+        db.commit()
+
+    report = collect()
+    text = to_markdown(report)
+    assert report["totals"]["known"] == 1
+    assert report["totals"]["findings"] == 0
+    assert "Known vulnerabilities for the detected versions" in text
+    assert "[CVE-2026-131788](https://osv.dev/vulnerability/CVE-2026-131788)" in text
+    assert "No match from the local CVE feed" in text

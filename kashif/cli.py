@@ -7,6 +7,7 @@ import ipaddress
 import json
 import os
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +31,8 @@ from .db import CVE, Asset, Match, init_db, session, utcnow
 from .feed.service import sync
 from .llm.client import LLMError, add_provider, chat, list_providers, test_provider
 from .match.matcher import match_all
+from .osv import SEVERITY_ORDER, check_tech
+from .poc import build_messages, parse_artifacts, parse_verdict
 from .report import collect as collect_report
 from .report import to_markdown
 
@@ -430,13 +433,32 @@ def assets_scan(
                         found = {"paths": [], "notes": [f"discovery failed: {exc}"]}
                     notes = found["notes"]
                     base = (result.get("final_url") or asset.value).rstrip("/")
-                    for path in found["paths"]:
-                        child = fingerprint(
-                            f"{base}/{path.lstrip('/')}",
-                            signatures=signatures,
-                            probe_plugins=bool(scan_cfg.get("plugin_probes", True)),
-                            probe_metadata=bool(scan_cfg.get("metadata_probes", True)),
-                        )
+                    paths = found["paths"]
+                    workers = max(1, int(scan_cfg.get("parallel", 4)))
+                    if len(paths) > 1 and workers > 1:
+                        with ThreadPoolExecutor(max_workers=min(workers, len(paths))) as pool:
+                            scanned = list(
+                                pool.map(
+                                    lambda path, base=base: fingerprint(
+                                        f"{base}/{path.lstrip('/')}",
+                                        signatures=signatures,
+                                        probe_plugins=bool(scan_cfg.get("plugin_probes", True)),
+                                        probe_metadata=bool(scan_cfg.get("metadata_probes", True)),
+                                    ),
+                                    paths,
+                                )
+                            )
+                    else:
+                        scanned = [
+                            fingerprint(
+                                f"{base}/{path.lstrip('/')}",
+                                signatures=signatures,
+                                probe_plugins=bool(scan_cfg.get("plugin_probes", True)),
+                                probe_metadata=bool(scan_cfg.get("metadata_probes", True)),
+                            )
+                            for path in paths
+                        ]
+                    for path, child in zip(paths, scanned, strict=True):
                         children.append(
                             {
                                 "path": path,
@@ -707,6 +729,177 @@ def cmd_ask(
         raise typer.Exit(1) from exc
     console.print(result.text)
     console.print(f"[dim]{result.provider}/{result.model}[/dim]")
+
+
+# ---------------------------------------------------------------------------
+# check (OSV), poc, triage
+# ---------------------------------------------------------------------------
+
+
+@app.command("check")
+def cmd_check(
+    asset_id: int | None = typer.Argument(None),
+    all_assets: bool = typer.Option(False, "--all", help="Check every scanned asset."),
+    min_severity: str = typer.Option("low", "--min-severity", help="low|medium|high|critical"),
+    as_json: bool = typer.Option(False, "--json", help="Print JSON instead of a table."),
+) -> None:
+    """Look up known vulnerabilities for every detected technology and version (OSV.dev)."""
+    init_db()
+    threshold = SEVERITY_ORDER.get(min_severity.lower())
+    if threshold is None:
+        console.print("[red]--min-severity expects low, medium, high or critical[/red]")
+        raise typer.Exit(2)
+
+    results: dict[int, list[dict]] = {}
+    with session() as db:
+        if all_assets:
+            assets = [asset for asset in db.query(Asset).all() if asset.tech]
+        elif asset_id is not None:
+            asset = db.get(Asset, asset_id)
+            assets = [asset] if asset else []
+        else:
+            console.print("[red]give an asset id or --all[/red]")
+            raise typer.Exit(1)
+        if not assets:
+            console.print("[yellow]no scanned assets to check (run `kashif assets scan` first)[/yellow]")
+            return
+
+        for asset in assets:
+            tech = [item for item in (asset.tech or []) if item.get("version")]
+            findings: list[dict] = []
+            if tech:
+                with (
+                    console.status(f"checking {len(tech)} technologies of {asset.value} against OSV..."),
+                    ThreadPoolExecutor(max_workers=min(6, len(tech))) as pool,
+                ):
+                    for rows in pool.map(check_tech, tech):
+                        findings.extend(rows)
+            findings = [row for row in findings if SEVERITY_ORDER.get(row["severity"], 0) >= threshold]
+            findings.sort(key=lambda row: (-SEVERITY_ORDER.get(row["severity"], 0), row["product"]))
+            meta = dict(asset.meta or {})
+            meta["osv"] = findings
+            asset.meta = meta
+            db.commit()
+            results[asset.id] = findings
+
+    if as_json:
+        console.print(json.dumps({"assets": {str(k): v for k, v in results.items()}}, indent=2, ensure_ascii=False))
+        return
+
+    for current_id, findings in results.items():
+        if not findings:
+            console.print(f"[green]#{current_id}[/green] no known vulnerabilities for the detected versions")
+            continue
+        table = Table(title=f"#{current_id} — {len(findings)} known vulnerabilities", box=box.SIMPLE_HEAD)
+        for column in ("Severity", "Score", "Product", "Version", "Fixed in", "CVE", "Summary"):
+            table.add_column(column)
+        for row in findings[:40]:
+            color = {"critical": "red", "high": "red", "medium": "yellow"}.get(row["severity"], "dim")
+            table.add_row(
+                f"[{color}]{row['severity']}[/{color}]",
+                f"{row['score']}" if row["score"] is not None else "-",
+                row["product"],
+                row["version"],
+                row["fixed_in"] or "-",
+                row["cve"] or row["id"],
+                row["summary"][:70],
+            )
+        console.print(table)
+        if len(findings) > 40:
+            console.print(f"[dim]... and {len(findings) - 40} more (use --json)[/dim]")
+
+
+@app.command("poc")
+def cmd_poc(
+    cve_id: str | None = typer.Argument(None, help="CVE id, e.g. CVE-2026-142748"),
+    asset_id: int | None = typer.Option(None, "--asset", help="Show PoCs for every match of this asset."),
+    working_only: bool = typer.Option(False, "--working", help="Only artifacts marked working."),
+) -> None:
+    """Show the public PoCs and Nuclei templates recorded for a CVE."""
+    init_db()
+    with session() as db:
+        if asset_id is not None:
+            matches = db.query(Match).filter(Match.asset_id == asset_id).all()
+            cve_ids = [match.cve_id for match in matches]
+            rows = db.query(CVE).filter(CVE.cve_id.in_(cve_ids)).all() if cve_ids else []
+            if not rows:
+                console.print("[yellow]no matches stored for this asset (run `kashif match run`)[/yellow]")
+                return
+        elif cve_id:
+            row = db.get(CVE, cve_id.upper())
+            if row is None:
+                console.print(f"[red]{cve_id} is not in the local feed[/red] (try `kashif feed show {cve_id}`)")
+                raise typer.Exit(1)
+            rows = [row]
+        else:
+            console.print("[red]give a CVE id or --asset N[/red]")
+            raise typer.Exit(1)
+
+        for row in rows:
+            artifacts = parse_artifacts(row.artifacts)
+            if working_only:
+                artifacts = [item for item in artifacts if item["working"]]
+            console.print(
+                f"\n[bold]{row.cve_id}[/bold] · CVSS {row.cvss or '-'} · "
+                f"EPSS {(row.epss or 0) * 100:.1f}% · {'[red]KEV[/red]' if row.kev else 'not KEV'}"
+            )
+            console.print(f"[dim]{row.title}[/dim]")
+            if not artifacts:
+                console.print("  [yellow]no public artifact recorded[/yellow]")
+                continue
+            table = Table(box=box.SIMPLE_HEAD, show_header=True)
+            for column in ("Kind", "Date", "Working", "URL"):
+                table.add_column(column)
+            for item in artifacts:
+                table.add_row(
+                    item["kind"],
+                    item["date"] or "-",
+                    "[green]yes[/green]" if item["working"] else "-",
+                    item["url"],
+                )
+            console.print(table)
+
+
+@app.command("triage")
+def cmd_triage(
+    cve_id: str = typer.Argument(..., help="CVE id to triage"),
+    asset_id: int = typer.Option(..., "--asset", help="Asset the CVE would hit"),
+    role: str = typer.Option("triage", "--role", help="Model chain from models.yaml"),
+) -> None:
+    """Ask the configured model whether a CVE is usable against a specific asset."""
+    init_db()
+    with session() as db:
+        cve = db.get(CVE, cve_id.upper())
+        asset = db.get(Asset, asset_id)
+        if cve is None:
+            console.print(f"[red]{cve_id} is not in the local feed[/red]")
+            raise typer.Exit(1)
+        if asset is None:
+            console.print(f"[red]asset #{asset_id} does not exist[/red]")
+            raise typer.Exit(1)
+        artifacts = parse_artifacts(cve.artifacts)
+        messages = build_messages(cve, asset, artifacts)
+
+    try:
+        result = chat(messages, role=role)
+    except LLMError as exc:
+        console.print(f"[red]{exc}[/red]")
+        console.print("[dim]configure a model with `kashif models add ...` or `kashif ask 'hi'` to test[/dim]")
+        raise typer.Exit(1) from exc
+
+    verdict = parse_verdict(result.text)
+    color = {"likely": "red", "unlikely": "green", "unknown": "yellow"}.get(verdict.get("verdict"), "yellow")
+    console.print(
+        f"\n[{color}]{verdict.get('verdict', 'unknown')}[/{color}] "
+        f"(confidence {verdict.get('confidence', 0)}) · {result.provider}/{result.model}"
+    )
+    console.print(verdict.get("why", ""))
+    for item in verdict.get("preconditions", []) or []:
+        console.print(f"  - precondition: {item}")
+    if verdict.get("safe_check"):
+        console.print(f"  - safe check: {verdict['safe_check']}")
+    if verdict.get("next_step"):
+        console.print(f"  - next step: {verdict['next_step']}")
 
 
 if __name__ == "__main__":

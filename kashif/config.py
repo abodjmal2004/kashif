@@ -52,6 +52,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Probe well-known metadata files to recover exact versions.
         "metadata_probes": True,
         "plugin_probes": True,
+        # Child paths are fingerprinted in parallel (browser mode is ~7s/request).
+        "parallel": 4,
     },
     "posture": {
         "enabled": True,

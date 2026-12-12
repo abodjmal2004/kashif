@@ -67,7 +67,7 @@ class BrowserSession:
     _lock = threading.Lock()
     _instance: BrowserSession | None = None
 
-    def __init__(self, user_agent: str | None = None, settle_ms: int = 4000, timeout: float = 30.0) -> None:
+    def __init__(self, user_agent: str | None = None, settle_ms: int = 800, timeout: float = 30.0) -> None:
         try:
             from playwright.sync_api import sync_playwright
         except ImportError as exc:  # pragma: no cover - depends on optional extra
@@ -167,4 +167,20 @@ class BrowserSession:
         return self
 
     def __exit__(self, *_exc: object) -> None:
-        self.close()
+        # Deliberately no close(): one browser serves the whole scan, and it
+        # is shut down at process exit (or by an explicit close()). Closing it
+        # here made every request after the first one fail silently.
+        return None
+
+
+_thread_local = threading.local()
+
+
+def thread_session(user_agent: str | None = None) -> BrowserSession:
+    """One browser per thread: Playwright's sync API is not thread-safe, and
+    a shared context stops passing challenges after the first request."""
+    session = getattr(_thread_local, "session", None)
+    if session is None:
+        session = BrowserSession(user_agent=user_agent)
+        _thread_local.session = session
+    return session

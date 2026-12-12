@@ -42,6 +42,7 @@ def collect(min_confidence: float = 0.0, asset_id: int | None = None) -> dict[st
                 "label": asset.label,
                 "authorized": asset.authorized,
                 "findings": [],
+                "known": list((asset.meta or {}).get("osv") or []),
             },
         )
         bucket["findings"].append(
@@ -61,11 +62,34 @@ def collect(min_confidence: float = 0.0, asset_id: int | None = None) -> dict[st
             }
         )
 
+    with session() as db:
+        scanned = db.query(Asset).all()
+    for asset in scanned:
+        known = list((asset.meta or {}).get("osv") or [])
+        if not known:
+            continue
+        if asset_id is not None and asset.id != asset_id:
+            continue
+        bucket = by_asset.setdefault(
+            asset.id,
+            {
+                "asset_id": asset.id,
+                "value": asset.value,
+                "kind": asset.kind,
+                "label": asset.label,
+                "authorized": asset.authorized,
+                "findings": [],
+                "known": known,
+            },
+        )
+        bucket["known"] = known
+
     assets = sorted(by_asset.values(), key=lambda item: item["asset_id"])
     for item in assets:
         item["findings"].sort(key=lambda f: (-(f["cvss"] or 0), -f["confidence"]))
 
     findings = [f for item in assets for f in item["findings"]]
+    known_count = sum(len(item.get("known") or []) for item in assets)
     counts = dict.fromkeys(("critical", "high", "medium", "low"), 0)
     for finding in findings:
         counts[finding["severity"]] += 1
@@ -74,7 +98,7 @@ def collect(min_confidence: float = 0.0, asset_id: int | None = None) -> dict[st
         "generated_at": utcnow().isoformat(timespec="seconds"),
         "tool": "kashif",
         "min_confidence": min_confidence,
-        "totals": {"assets": len(assets), "findings": len(findings), **counts},
+        "totals": {"assets": len(assets), "findings": len(findings), "known": known_count, **counts},
         "assets": assets,
     }
 
@@ -87,10 +111,10 @@ def to_markdown(report: dict[str, Any]) -> str:
         "",
         f"Generated {report['generated_at']} · confidence ≥ {report['min_confidence']:.2f}",
         "",
-        "| Critical | High | Medium | Low | Findings | Assets |",
-        "|---:|---:|---:|---:|---:|---:|",
+        "| Critical | High | Medium | Low | Feed matches | OSV findings | Assets |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
         f"| {totals['critical']} | {totals['high']} | {totals['medium']} | {totals['low']} "
-        f"| {totals['findings']} | {totals['assets']} |",
+        f"| {totals['findings']} | {totals.get('known', 0)} | {totals['assets']} |",
         "",
     ]
     if not report["assets"]:
@@ -102,10 +126,13 @@ def to_markdown(report: dict[str, Any]) -> str:
         lines += [f"## #{asset['asset_id']} {asset['value']}{label}", ""]
         if not asset["authorized"]:
             lines += ["> Not marked as authorized — validate only after confirming written permission.", ""]
-        lines += [
-            "| CVE | Title | Severity | CVSS | EPSS | KEV | Confidence |",
-            "|---|---|---|---:|---:|---|---:|",
-        ]
+        if asset["findings"]:
+            lines += [
+                "| CVE | Title | Severity | CVSS | EPSS | KEV | Confidence |",
+                "|---|---|---|---:|---:|---|---:|",
+            ]
+        else:
+            lines += ["No match from the local CVE feed for this asset.", ""]
         for finding in asset["findings"]:
             cvss = f"{finding['cvss']:.1f}" if finding["cvss"] else "-"
             epss = f"{finding['epss'] * 100:.1f}%" if finding["epss"] is not None else "-"
@@ -115,5 +142,20 @@ def to_markdown(report: dict[str, Any]) -> str:
                 f"| {cve} | {title} | {finding['severity']} | {cvss} | {epss} | {'yes' if finding['kev'] else '-'} "
                 f"| {finding['confidence']:.2f} |"
             )
+        known = asset.get("known") or []
+        if known:
+            lines += ["### Known vulnerabilities for the detected versions (OSV)", ""]
+            lines += [
+                "| Severity | Score | Product | Version | Fixed in | CVE | Summary |",
+                "|---|---|---|---|---|---|---|",
+            ]
+            for row in known:
+                summary = (row.get("summary") or "").replace("|", "\\|")
+                cve = f"[{row['cve']}]({row['url']})" if row.get("url") else (row.get("cve") or "")
+                lines.append(
+                    f"| {row['severity']} | {row['score'] if row['score'] is not None else '-'} | "
+                    f"{row['product']} | {row['version']} | {row['fixed_in'] or '-'} | {cve} | {summary} |"
+                )
+            lines.append("")
         lines.append("")
     return "\n".join(lines)
