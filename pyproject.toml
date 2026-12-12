@@ -1,5 +1,5 @@
 [project]
-name = "kashif"
+name = "kashif-cve"
 version = "0.2.0"
 description = "Kashif - AI-assisted, exploit-aware vulnerability validation engine"
 readme = "README.md"
@@ -32,6 +32,9 @@ kashif = "kashif.cli:app"
 [project.urls]
 Homepage = "https://github.com/abodjmal2004/kashif"
 Repository = "https://github.com/abodjmal2004/kashif"
+Issues = "https://github.com/abodjmal2004/kashif/issues"
+Changelog = "https://github.com/abodjmal2004/kashif/blob/main/CHANGELOG.md"
+PyPI = "https://pypi.org/project/kashif-cve/"
 
 [build-system]
 requires = ["hatchling"]
