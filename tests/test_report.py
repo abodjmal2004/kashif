@@ -22,8 +22,17 @@ def _seed(tmp_path, monkeypatch):
         web = Asset(kind="web", value="shop.example.com", label="storefront", authorized=True)
         api = Asset(kind="api", value="api.example.com", authorized=False)
         db.add_all([web, api])
-        db.add(CVE(cve_id="CVE-2026-0001", title="RCE in a plugin | with a pipe", cvss=9.8, epss=0.42, kev=True,
-                   tier=1, cve_url="https://example.test/cve"))
+        db.add(
+            CVE(
+                cve_id="CVE-2026-0001",
+                title="RCE in a plugin | with a pipe",
+                cvss=9.8,
+                epss=0.42,
+                kev=True,
+                tier=1,
+                cve_url="https://example.test/cve",
+            )
+        )
         db.add(CVE(cve_id="CVE-2026-0002", title="XSS", cvss=4.1, epss=None, kev=False, tier=2))
         db.commit()
         db.add(Match(cve_id="CVE-2026-0001", asset_id=web.id, confidence=0.9, reason="plugin path found"))
@@ -50,7 +59,10 @@ def test_collect_groups_by_asset_and_filters(tmp_path, monkeypatch):
 def test_markdown_escapes_pipes_and_marks_unauthorized(tmp_path, monkeypatch):
     _seed(tmp_path, monkeypatch)
     text = to_markdown(collect())
-    assert "| [CVE-2026-0001](https://example.test/cve) | RCE in a plugin \\| with a pipe | critical | 9.8 | 42.0% | yes | 0.90 |" in text
+    assert (
+        "| [CVE-2026-0001](https://example.test/cve) | RCE in a plugin \\| with a pipe | critical | 9.8 | 42.0% | yes | 0.90 |"
+        in text
+    )
     assert "with a pipe" in text and "plugin | with a pipe" not in text
     assert "Not marked as authorized" in text
 
