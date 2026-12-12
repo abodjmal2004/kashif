@@ -32,7 +32,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "timeout": 20.0,
     },
     "http": {
-        "user_agent": "Mozilla/5.0 (compatible; Kashif/0.1; +https://github.com/kashif-scanner/kashif)",
+        "user_agent": "Mozilla/5.0 (compatible; Kashif/0.1; +https://github.com/abodjmal2004/kashif)",
         "timeout": 10.0,
         "max_redirects": 5,
     },

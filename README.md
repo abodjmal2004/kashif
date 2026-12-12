@@ -3,11 +3,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/kashif-scanner/kashif/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/kashif-scanner/kashif/ci.yml?branch=main&label=CI&color=22d3ee"></a>
-  <a href="https://github.com/kashif-scanner/kashif/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-22d3ee"></a>
+  <a href="https://github.com/abodjmal2004/kashif/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/abodjmal2004/kashif/ci.yml?branch=main&label=CI&color=22d3ee"></a>
+  <a href="https://github.com/abodjmal2004/kashif/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-22d3ee"></a>
   <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6"></a>
-  <a href="https://github.com/kashif-scanner/kashif/releases"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-f59e0b"></a>
-  <a href="https://github.com/kashif-scanner/kashif/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/kashif-scanner/kashif?style=social"></a>
+  <a href="https://github.com/abodjmal2004/kashif/releases"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-f59e0b"></a>
+  <a href="https://github.com/abodjmal2004/kashif/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/abodjmal2004/kashif?style=social"></a>
 </p>
 
 <h3 align="center">Find out which new CVEs can actually hit you.</h3>
@@ -62,7 +62,7 @@ It decides what deserves a deep, expensive run.
 
 ```bash
 # from source
-git clone https://github.com/kashif-scanner/kashif && cd kashif
+git clone https://github.com/abodjmal2004/kashif && cd kashif
 uv venv && uv pip install -e .
 
 # or with pipx

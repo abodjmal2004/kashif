@@ -16,7 +16,7 @@ contributors at every level — from a typo to a whole new scanner module.
 ## Development setup
 
 ```bash
-git clone https://github.com/kashif-scanner/kashif && cd kashif
+git clone https://github.com/abodjmal2004/kashif && cd kashif
 uv venv && uv pip install -e ".[dev]"
 pre-commit install          # optional but recommended
 ```
