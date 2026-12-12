@@ -49,7 +49,12 @@ def test_make_client_defaults_to_httpx() -> None:
 
 def test_browser_mode_needs_playwright(monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("playwright")
-    client = make_client({"http": {"user_agent": "Kashif/0.3"}}, browser=True)
+    from kashif.assets.browser import BrowserUnavailable
+
+    try:
+        client = make_client({"http": {"user_agent": "Kashif/0.3"}}, browser=True)
+    except BrowserUnavailable as exc:  # no browser binary on this machine
+        pytest.skip(str(exc))
     try:
         assert type(client).__name__ == "BrowserSession"
         assert hasattr(client, "get")
