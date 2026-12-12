@@ -233,8 +233,8 @@ wheels = [
 ]
 
 [[package]]
-name = "kashif"
-version = "0.1.0"
+name = "kashif-cve"
+version = "0.2.1"
 source = { editable = "." }
 dependencies = [
     { name = "httpx" },

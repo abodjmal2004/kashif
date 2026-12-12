@@ -89,6 +89,7 @@ kashif assets scan --all          # fingerprint + path discovery (read-only GETs
 kashif assets posture --all       # headers, TLS, exposed files, leaked emails
 kashif match run                  # which of today's CVEs can hit my assets
 kashif match ls
+kashif report -o report.md         # hand this to a client or your manager
 ```
 
 ```
@@ -103,6 +104,41 @@ When a WAF answers instead of the site, Kashif says so instead of reporting a cl
    no findings will be reported for this asset until it is readable
 warning 1 asset(s) were not readable. If a WAF blocks the scanner, allowlist its
 IP or scan from inside the network.
+```
+
+## Reports
+
+Matching is only half the job; someone has to read the result. `kashif report` turns
+the match table into a single document grouped by asset, with severity bands
+(critical ≥ 9.0, high ≥ 7.0, medium ≥ 4.0, low), EPSS %, KEV flag and a warning
+banner for targets you never marked `--authorized`.
+
+```bash
+kashif report                          # markdown to stdout
+kashif report -o report.md             # save it
+kashif report --format json -o r.json  # same data for dashboards/CI
+kashif report --min-confidence 0.7     # drop weak guesses
+kashif report --asset 3                # one asset only
+```
+
+```markdown
+# Kashif report
+
+Generated 2026-12-12T07:08:25+00:00 · confidence ≥ 0.00
+
+## shop.example.com (web, authorized)
+
+| CVE | Title | Severity | CVSS | EPSS | KEV | Confidence |
+|---|---|---|---:|---:|---|---:|
+| [CVE-2026-0001](https://mra7.dev/cve-watch/cve/CVE-2026-0001) | RCE in a plugin | critical | 9.8 | 42.0% | yes | 0.90 |
+```
+
+The module is importable too, so you can drop it inside your own pipeline:
+
+```python
+from kashif.report import collect, to_markdown
+
+print(to_markdown(collect(min_confidence=0.6)))
 ```
 
 ## Screenshots
@@ -140,6 +176,7 @@ IP or scan from inside the network.
 | `kashif assets scan [ID] --all [--discover/--no-discover]` | fingerprint, discover paths, recover versions |
 | `kashif assets posture [ID] --all` | security headers, TLS, exposed files, published emails |
 | `kashif match run` / `kashif match ls` | match and inspect results |
+| `kashif report [-o FILE] [--format md\|json] [--min-confidence N] [--asset ID]` | export findings grouped by asset |
 | `kashif models ls` / `add` / `test` | manage LLM providers |
 | `kashif ask "..."` | smoke-test your model chain |
 

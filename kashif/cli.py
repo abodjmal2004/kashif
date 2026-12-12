@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import ipaddress
+import json
 import socket
+from pathlib import Path
 
 import httpx
 import typer
@@ -26,6 +28,8 @@ from .db import CVE, Asset, Match, init_db, session, utcnow
 from .feed.service import sync
 from .llm.client import LLMError, add_provider, chat, list_providers, test_provider
 from .match.matcher import match_all
+from .report import collect as collect_report
+from .report import to_markdown
 
 app = typer.Typer(
     add_completion=False,
@@ -595,6 +599,32 @@ def match_ls(min_confidence: float = typer.Option(0.0, "--min-confidence")) -> N
             match.reason,
         )
     console.print(table)
+
+
+# ---------------------------------------------------------------------------
+# report
+# ---------------------------------------------------------------------------
+
+
+@app.command("report")
+def cmd_report(
+    output: str | None = typer.Option(None, "--output", "-o", help="Write to this file instead of stdout."),
+    fmt: str = typer.Option("md", "--format", "-f", help="md | json."),
+    min_confidence: float = typer.Option(0.0, "--min-confidence"),
+    asset_id: int | None = typer.Option(None, "--asset"),
+) -> None:
+    """Export stored matches as a Markdown or JSON report for your team."""
+    init_db()
+    report = collect_report(min_confidence=min_confidence, asset_id=asset_id)
+    if fmt not in {"md", "json"}:
+        console.print("[red]--format expects md or json[/red]")
+        raise typer.Exit(2)
+    body = to_markdown(report) if fmt == "md" else json.dumps(report, indent=2, ensure_ascii=False)
+    if output:
+        Path(output).write_text(body + "\n", encoding="utf-8")
+        console.print(f"[green]ok[/green] {report['totals']['findings']} findings -> {output}")
+    else:
+        console.print(body)
 
 
 # ---------------------------------------------------------------------------

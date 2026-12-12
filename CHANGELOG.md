@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-12
+
+### Added
+
+- `kashif report`: export matched findings as one document grouped by asset, with severity
+  bands (critical/high/medium/low), CVSS, EPSS, KEV flag and a warning banner for
+  unauthorized targets. Markdown (default) or `--format json`, `--output/-o FILE`,
+  `--min-confidence` and `--asset ID` filters.
+- Importable `kashif.report` module (`severity`, `collect`, `to_markdown`) so the report
+  can be generated inside other pipelines.
+- README section "Reports" with a sample output.
+
+### Fixed
+
+- Test suite isolation: the database engine is reset per test instead of reusing the
+  previous session's cached engine.
+
 ## [0.2.0] - 2026-12-12
 
 Everything below came out of scanning a real, Cloudflare-fronted production site.
@@ -44,7 +61,6 @@ The old build reported `0 matches` on an asset it had never actually seen.
 
 - 39 tests (was 16), covering classification, signature hygiene, robots/sitemap
   parsing, metadata version recovery, posture checks and the match-skip path.
-
 
 ## [0.1.1] - 2026-12-12
 
