@@ -6,6 +6,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 
+import httpx
 import typer
 from rich import box
 from rich.console import Console
@@ -14,6 +15,12 @@ from rich.table import Table
 
 from . import __version__
 from .assets.fingerprint import fingerprint, signatures_from_cve
+from .assets.probe import (
+    VERDICT_OK,
+    discover_paths,
+    is_verified,
+    posture_for,
+)
 from .config import home, init_config, load_config, models_path
 from .db import CVE, Asset, Match, init_db, session, utcnow
 from .feed.service import sync
@@ -83,6 +90,9 @@ def cmd_status() -> None:
         assets = db.query(Asset).count()
         authorized = db.query(Asset).filter(Asset.authorized.is_(True)).count()
         matches = db.query(Match).count()
+        all_assets = db.query(Asset).all()
+        unverified = [asset for asset in all_assets if not is_verified(asset.meta)]
+        blocked = [asset for asset in all_assets if (asset.meta or {}).get("verdict") == "blocked"]
 
     table = Table(title="Kashif status", show_header=False, box=None)
     table.add_row("CVEs in local feed", str(total))
@@ -90,8 +100,18 @@ def cmd_status() -> None:
     table.add_row("  critical (CVSS >= 9.0)", str(critical))
     table.add_row("  in CISA KEV", str(kev))
     table.add_row("assets", f"{assets} ({authorized} authorized)")
+    if unverified:
+        table.add_row(
+            "  unverified (never actually seen)",
+            f"[yellow]{len(unverified)}[/yellow] ({len(blocked)} blocked by a WAF/challenge)",
+        )
     table.add_row("matches", str(matches))
     console.print(table)
+    if unverified:
+        console.print(
+            "[yellow]warning[/yellow] unverified assets produce no findings because Kashif could not read them. "
+            "Run [bold]kashif assets ls[/bold] to see the verdict per asset."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -234,21 +254,31 @@ def assets_ls() -> None:
     table.add_column("Kind")
     table.add_column("Value")
     table.add_column("Auth")
+    table.add_column("Status")
     table.add_column("Tech")
     table.add_column("Scanned")
     for row in rows:
         tech = ", ".join(
             f"{item['name']}{(' ' + item['version']) if item.get('version') else ''}" for item in (row.tech or [])
         )
+        meta = row.meta or {}
+        verdict = meta.get("verdict") or ("ok" if meta.get("status") and not meta.get("error") else "-")
+        children = meta.get("children") or []
+        status = _verdict_label(verdict)
+        if children:
+            status += f" [dim]+{len(children)} paths[/dim]"
         table.add_row(
             str(row.id),
             row.kind,
             row.value,
             "yes" if row.authorized else "no",
-            tech[:60] or "-",
+            status,
+            tech[:52] or "-",
             row.last_scanned.strftime("%Y-%m-%d %H:%M") if row.last_scanned else "-",
         )
     console.print(table)
+    if any(not is_verified(row.meta) for row in rows):
+        console.print("[dim]unverified = the asset answered with a challenge, an error or nothing at all[/dim]")
 
 
 @assets_app.command("rm")
@@ -280,14 +310,41 @@ def _is_private(host: str) -> bool:
         return False
 
 
+def _verdict_label(verdict: str) -> str:
+    if verdict == "ok":
+        return "[green]ok[/green]"
+    if verdict in ("blocked", "auth-required", "forbidden"):
+        return f"[yellow]{verdict}[/yellow]"
+    if verdict in ("error", "unreachable"):
+        return f"[red]{verdict}[/red]"
+    return "[dim]-[/dim]"
+
+
+def _merge_tech(target: list[dict], extra: list[dict], source: str) -> None:
+    for item in extra:
+        existing = next((row for row in target if row["name"].lower() == item["name"].lower()), None)
+        if existing is None:
+            target.append({**item, "path": source})
+            continue
+        if item.get("version") and not existing.get("version"):
+            existing["version"] = item["version"]
+            existing["evidence"] = item.get("evidence", "")
+
+
 @assets_app.command("scan")
 def assets_scan(
     asset_id: int | None = typer.Argument(None),
     all_assets: bool = typer.Option(False, "--all", help="Scan every authorized asset."),
+    discover: bool | None = typer.Option(
+        None, "--discover/--no-discover", help="Follow robots.txt and sitemaps to find child paths."
+    ),
 ) -> None:
     """Fingerprint assets (read-only GET requests)."""
     init_db()
     cfg = load_config()
+    scan_cfg = cfg.get("scan", {})
+    if discover is None:
+        discover = bool(scan_cfg.get("discover_paths", True))
     with session() as db:
         if all_assets:
             assets = db.query(Asset).filter(Asset.authorized.is_(True)).all()
@@ -309,6 +366,7 @@ def assets_scan(
         signatures = [sig for cve in cves for sig in signatures_from_cve(cve)]
         console.print(f"[dim]{len(signatures)} detection signatures derived from the feed[/dim]")
 
+        blocked = 0
         for asset in assets:
             if not asset.authorized:
                 console.print(f"[yellow]skip[/yellow] #{asset.id} not authorized")
@@ -321,20 +379,163 @@ def assets_scan(
                 )
                 continue
             with console.status(f"fingerprinting {asset.value}..."):
-                result = fingerprint(asset.value, signatures=signatures)
-            asset.tech = result["tech"]
+                result = fingerprint(
+                    asset.value,
+                    signatures=signatures,
+                    probe_plugins=bool(scan_cfg.get("plugin_probes", True)),
+                    probe_metadata=bool(scan_cfg.get("metadata_probes", True)),
+                )
+            tech: list[dict] = list(result["tech"])
+            children: list[dict] = []
+            notes: list[str] = []
+
+            if discover and result["verdict"] == VERDICT_OK and asset.kind == "web":
+                with console.status(f"discovering paths on {asset.value}..."):
+                    try:
+                        found = discover_paths(
+                            _client(cfg), result.get("final_url") or asset.value, scan_cfg.get("max_child_paths", 20)
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        found = {"paths": [], "notes": [f"discovery failed: {exc}"]}
+                    notes = found["notes"]
+                    base = (result.get("final_url") or asset.value).rstrip("/")
+                    for path in found["paths"]:
+                        child = fingerprint(
+                            f"{base}/{path.lstrip('/')}",
+                            signatures=signatures,
+                            probe_plugins=bool(scan_cfg.get("plugin_probes", True)),
+                            probe_metadata=bool(scan_cfg.get("metadata_probes", True)),
+                        )
+                        children.append(
+                            {
+                                "path": path,
+                                "verdict": child["verdict"],
+                                "title": child["title"],
+                                "tech": [f"{i['name']} {i.get('version') or ''}".strip() for i in child["tech"]],
+                            }
+                        )
+                        if child["verdict"] == VERDICT_OK:
+                            _merge_tech(tech, child["tech"], path)
+
+            asset.tech = tech
             asset.meta = {
                 "status": result.get("status"),
+                "verdict": result.get("verdict"),
+                "verdict_reason": result.get("verdict_reason"),
                 "title": result.get("title"),
                 "server": result.get("server"),
                 "final_url": result.get("final_url"),
                 "error": result.get("error"),
+                "metadata": result.get("metadata", []),
+                "children": children,
+                "discovery": notes,
             }
             asset.last_scanned = utcnow()
             db.commit()
-            names = ", ".join(item["name"] for item in result["tech"]) or "nothing detected"
-            status = "ok" if not result.get("error") else f"[red]{result['error']}[/red]"
-            console.print(f"[green]#{asset.id}[/green] {asset.value} -> {names} ({status})")
+
+            names = (
+                ", ".join(f"{item['name']}{(' ' + item['version']) if item.get('version') else ''}" for item in tech)
+                or "nothing detected"
+            )
+            console.print(
+                f"[green]#{asset.id}[/green] {asset.value} -> {names} ({_verdict_label(result['verdict'] or 'ok')})"
+            )
+            if result["verdict"] != VERDICT_OK:
+                blocked += 1
+                console.print(f"   [yellow]not seen:[/yellow] {result['verdict_reason']}")
+                console.print("   [dim]no findings will be reported for this asset until it is readable[/dim]")
+            if children:
+                detected = [child for child in children if child["verdict"] == VERDICT_OK]
+                console.print(f"   [dim]{len(children)} child paths scanned, {len(detected)} readable[/dim]")
+                for child in detected:
+                    if child["tech"]:
+                        console.print(f"   [dim]{child['path']} -> {', '.join(child['tech'])}[/dim]")
+
+        if blocked:
+            console.print(
+                f"[yellow]warning[/yellow] {blocked} asset(s) were not readable. "
+                "If a WAF blocks the scanner, allowlist its IP or scan from inside the network."
+            )
+
+
+@assets_app.command("posture")
+def assets_posture(
+    asset_id: int | None = typer.Argument(None),
+    all_assets: bool = typer.Option(False, "--all", help="Check every authorized asset."),
+) -> None:
+    """Check security headers, TLS, exposed files and leaked contacts (read-only)."""
+    init_db()
+    cfg = load_config()
+    posture_cfg = cfg.get("posture", {})
+    with session() as db:
+        if all_assets:
+            assets = db.query(Asset).filter(Asset.authorized.is_(True)).all()
+        elif asset_id is not None:
+            asset = db.get(Asset, asset_id)
+            assets = [asset] if asset else []
+        else:
+            console.print("[red]give an asset id or --all[/red]")
+            raise typer.Exit(1)
+        if not assets:
+            console.print("[yellow]no authorized assets to check[/yellow]")
+            return
+
+        client = _client(cfg)
+        for asset in assets:
+            with console.status(f"checking posture of {asset.value}..."):
+                report = posture_for(
+                    client,
+                    asset.value,
+                    exposure_probes=bool(posture_cfg.get("exposure_probes", True)),
+                    check_tls=bool(posture_cfg.get("tls", True)),
+                    max_probes=int(posture_cfg.get("max_probes", 8)),
+                )
+            meta = dict(asset.meta or {})
+            meta["posture"] = report
+            asset.meta = meta
+            db.commit()
+            _print_posture(asset.id, report)
+
+
+def _print_posture(asset_id: int, report: dict) -> None:
+    console.print(f"\n[bold]#{asset_id}[/bold] {report['url']} ({_verdict_label(report['verdict'] or '-')})")
+    if report["verdict"] != VERDICT_OK:
+        console.print(f"  [yellow]{report['reason']}[/yellow] — posture cannot be judged on a page we cannot read")
+        return
+    table = Table(box=box.SIMPLE_HEAD, show_header=True)
+    table.add_column("Check")
+    table.add_column("Result")
+    for name, value in report["headers"].items():
+        table.add_row(name, f"[green]set[/green] [dim]{value[:60]}[/dim]")
+    for name in report["missing"]:
+        table.add_row(name, "[yellow]missing[/yellow]")
+    tls = report.get("tls") or {}
+    if tls.get("ok"):
+        color = "green" if tls["days_left"] > 21 else "yellow"
+        table.add_row(
+            "TLS",
+            f"[green]{tls['protocol']}[/green] {tls['issuer']} expires in [{color}]{tls['days_left']}d[/{color}]",
+        )
+    elif tls.get("error"):
+        table.add_row("TLS", f"[red]{tls['error']}[/red]")
+    table.add_row(
+        "security.txt", "[green]present[/green]" if report.get("security_txt") else "[yellow]missing[/yellow]"
+    )
+    for item in report["exposures"]:
+        table.add_row(f"exposed {item['path']}", f"[red]{item['description']}[/red]")
+    if report["emails"]:
+        table.add_row("published emails", f"[yellow]{', '.join(report['emails'][:5])}[/yellow]")
+    console.print(table)
+
+
+def _client(cfg: dict) -> httpx.Client:
+    return httpx.Client(
+        timeout=cfg["http"]["timeout"],
+        follow_redirects=True,
+        max_redirects=cfg["http"]["max_redirects"],
+        verify=False,
+        headers={"User-Agent": cfg["http"]["user_agent"]},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -349,8 +550,19 @@ def match_run(
 ) -> None:
     """Match feed CVEs to your assets and store the results."""
     init_db()
-    results = match_all(min_cvss=min_cvss, asset_id=asset_id)
+    skipped: list[dict] = []
+    results = match_all(min_cvss=min_cvss, asset_id=asset_id, skipped=skipped)
     console.print(f"[green]ok[/green] {len(results)} matches")
+    for item in skipped:
+        console.print(
+            f"  [yellow]skipped[/yellow] asset #{item['asset_id']} {item['value']}: "
+            f"{item['verdict']} ({item['reason']})"
+        )
+    if skipped:
+        console.print(
+            "[yellow]warning[/yellow] skipped assets were never readable, so their absence from the results "
+            "does not mean they are clean."
+        )
     for item in sorted(results, key=lambda r: -r["confidence"]):
         console.print(f"  {item['cve_id']} -> asset #{item['asset_id']} ({item['confidence']:.2f}) {item['reason']}")
 

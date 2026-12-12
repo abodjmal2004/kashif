@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Lightweight, non-intrusive HTTP fingerprinting.
 
-Two signature sources:
+Three signature sources:
 
 1. **Static** - well-known markers for common products (WordPress, Drupal, ...).
 2. **Feed-derived** - the ``Shodan query`` field of each CVE already encodes
    how to find exposed instances (``http.html:"wp-content/plugins/firebox"``),
    so we compile those into detection signatures automatically. That keeps
    detection aligned with the feed without hand-writing fingerprints.
+3. **Metadata probes** - well-known files (``wp-links-opml.php``,
+   ``CHANGELOG.txt``, plugin ``readme.txt``) used to recover the exact version
+   when the landing page does not expose it.
 
 Only read-only GET requests are issued. Nothing here exploits anything.
 """
@@ -21,6 +24,8 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 
 from ..config import load_config
+from ..text import HEADER_NAMES, is_weak_needle
+from .probe import VERDICT_OK, VERDICT_UNREACHABLE, classify, recover_version
 
 STATIC_SIGNATURES: list[tuple[str, str, str]] = [
     (r"wp-content|wp-includes|/wp-json/", "wordpress", "WordPress"),
@@ -59,26 +64,37 @@ def _normalise_url(value: str) -> str:
 
 
 def signatures_from_cve(cve: dict[str, Any]) -> list[dict[str, Any]]:
-    """Compile a CVE's Shodan query into detection signatures."""
+    """Compile a CVE's Shodan query into detection signatures.
+
+    Needles that are HTTP header names, single generic words or too short are
+    dropped: they would fire on almost every site and fabricate detections.
+    """
     query = cve.get("shodan_query") or ""
     if not query:
         return []
     out: list[dict[str, Any]] = []
+
+    def add(kind: str, needle: str, **extra: Any) -> None:
+        if is_weak_needle(needle):
+            return
+        out.append({"cve_id": cve["cve_id"], "kind": kind, "needle": needle, **extra})
+
     for match in SHODAN_FIELD_RE.finditer(query):
         field, needle = match.group(1).lower(), match.group(2)
-        if len(needle) < 4:
-            continue
-        out.append({"cve_id": cve["cve_id"], "kind": field, "needle": needle})
+        add("server" if field == "headers.server" else field, needle)
     for match in SHODAN_QUOTED_RE.finditer(query):
         value = match.group(1)
-        if ":" in value and not value.startswith(("http", "port")):
-            name = value.split(":", 1)[0].strip()
-            if len(name) < 4:
-                continue
-            out.append({"cve_id": cve["cve_id"], "kind": "header", "needle": name})
+        if ":" not in value or value.startswith(("http", "port")):
+            continue
+        name, needle = (part.strip() for part in value.split(":", 1))
+        if name.lower() in HEADER_NAMES:
+            # "server: cloudflare" -> match the *value* of that header only.
+            add("header", needle, header=name.lower())
+        else:
+            add("body", needle)
     plugin = WP_PLUGIN_RE.search(query)
     if plugin:
-        out.append({"cve_id": cve["cve_id"], "kind": "wp_plugin", "needle": plugin.group(1).lower()})
+        add("wp_plugin", plugin.group(1).lower())
     return out
 
 
@@ -92,12 +108,27 @@ def _add(tech: list[dict[str, Any]], name: str, version: str | None, evidence: s
     tech.append({"name": name, "version": version, "evidence": evidence})
 
 
+def _signature_hit(sig: dict[str, Any], title: str, headers: dict[str, str], haystack: str) -> bool:
+    kind, needle = sig["kind"], sig["needle"].lower()
+    if kind == "title":
+        return needle in title.lower()
+    if kind == "header":
+        header = sig.get("header")
+        if header:
+            return needle in headers.get(header, "").lower()
+        return any(needle in value.lower() for value in headers.values())
+    if kind == "server":
+        return needle in headers.get("server", "").lower()
+    return needle in haystack
+
+
 def fingerprint(
     target: str,
     signatures: list[dict[str, Any]] | None = None,
     probe_plugins: bool = True,
+    probe_metadata: bool = True,
 ) -> dict[str, Any]:
-    """Fingerprint a single HTTP target. Returns a dict with ``tech``."""
+    """Fingerprint a single HTTP target. Returns a dict with ``tech`` and ``verdict``."""
     cfg = load_config()
     url = _normalise_url(target)
     tech: list[dict[str, Any]] = []
@@ -105,9 +136,12 @@ def fingerprint(
         "target": target,
         "url": url,
         "status": None,
+        "verdict": None,
+        "verdict_reason": "",
         "title": "",
         "server": "",
         "tech": tech,
+        "metadata": [],
         "error": None,
     }
 
@@ -125,12 +159,21 @@ def fingerprint(
             result["status"] = response.status_code
             result["final_url"] = str(response.url)
 
+            verdict, reason = classify(response.status_code, headers, body)
+            result["verdict"], result["verdict_reason"] = verdict, reason
+
             title_match = re.search(r"<title[^>]*>(.*?)</title>", body, re.I | re.S)
             title = re.sub(r"\s+", " ", title_match.group(1)).strip() if title_match else ""
             result["title"] = title[:200]
+            result["server"] = headers.get("server", "")
+
+            if verdict != VERDICT_OK:
+                # A challenge or error page says nothing about the stack; any
+                # marker found on it ("cloudflare", "Attention Required") would
+                # be a fabricated detection.
+                return result
 
             server = headers.get("server", "")
-            result["server"] = server
             if server:
                 server_name = server.split("/")[0].split()[0].strip() or "Server"
                 server_version = VERSION_RE.search(server)
@@ -153,26 +196,18 @@ def fingerprint(
                 _add(tech, value.split()[0], version.group(1) if version else None, "meta generator")
 
             haystack = body.lower() + " " + " ".join(f"{k}:{v}" for k, v in headers.items()).lower()
-            for pattern, slug, display in STATIC_SIGNATURES:
+            for pattern, _slug, display in STATIC_SIGNATURES:
                 if re.search(pattern, haystack, re.I):
-                    _add(tech, display, None, f"body/header marker {slug}")
+                    _add(tech, display, None, f"body/header marker {_slug}")
 
             for sig in signatures or []:
-                kind, needle = sig["kind"], sig["needle"].lower()
-                hit = False
-                if kind == "title":
-                    hit = needle in title.lower()
-                elif kind == "header":
-                    hit = needle in headers or needle in haystack
-                elif kind in ("html", "body", "component", "server"):
-                    hit = needle in haystack
-                if hit:
-                    _add(tech, f"marker:{needle}", None, f"signature from {sig['cve_id']}")
+                if _signature_hit(sig, title, headers, haystack):
+                    _add(tech, f"marker:{sig['needle']}", None, f"signature from {sig['cve_id']}")
 
             if probe_plugins:
                 plugin_slugs = {sig["needle"] for sig in (signatures or []) if sig["kind"] == "wp_plugin"}
                 if "wordpress" in haystack:
-                    for slug in plugin_slugs:
+                    for slug in sorted(plugin_slugs):
                         readme = client.get(f"{result['final_url'].rstrip('/')}/wp-content/plugins/{slug}/readme.txt")
                         text = readme.text if readme.status_code == 200 else ""
                         lowered = text.lower()
@@ -184,7 +219,19 @@ def fingerprint(
                                 stable.group(1) if stable else None,
                                 f"wp-content/plugins/{slug}/readme.txt",
                             )
+
+            if probe_metadata:
+                for item in list(tech):
+                    if item.get("version") or item["name"].lower().startswith("marker:"):
+                        continue
+                    version, source = recover_version(client, result["final_url"], item["name"])
+                    if version:
+                        item["version"] = version
+                        item["evidence"] = f"{item['evidence']} + {source}"
+                        result["metadata"].append(f"{item['name']}: {version} from {source}")
     except Exception as exc:  # noqa: BLE001
         result["error"] = f"{type(exc).__name__}: {exc}"
+        result["verdict"] = VERDICT_UNREACHABLE
+        result["verdict_reason"] = result["error"]
 
     return result

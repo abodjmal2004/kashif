@@ -36,6 +36,21 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "timeout": 10.0,
         "max_redirects": 5,
     },
+    "scan": {
+        # Follow robots.txt / sitemap.xml to find child paths: a WordPress
+        # install often lives under /blog/ or /articles/, not at the root.
+        "discover_paths": True,
+        "max_child_paths": 20,
+        # Probe well-known metadata files to recover exact versions.
+        "metadata_probes": True,
+        "plugin_probes": True,
+    },
+    "posture": {
+        "enabled": True,
+        "tls": True,
+        "exposure_probes": True,
+        "max_probes": 8,
+    },
     "safety": {
         "require_authorization": True,
         "max_requests_per_second": 5.0,

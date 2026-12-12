@@ -51,12 +51,19 @@ It decides what deserves a deep, expensive run.
 2. **Enrich** — EPSS probability and CISA KEV membership for every CVE.
 3. **Fingerprint** — read-only HTTP probing of your assets. Detection signatures are generated
    **automatically from the feed's own Shodan queries**, so new products are covered the day
-   they are listed.
-4. **Match** — product tokens plus parsed version ranges decide whether a CVE can affect an
-   asset, with a confidence score.
-5. *(Phase 2)* **Triage** — an LLM reads the PoC repository and scores it: real, working, or a
+   they are listed. Every response is classified (`ok`, `blocked`, `auth-required`, `error`,
+   `unreachable`), and well-known metadata files are probed to recover the exact version.
+4. **Discover** — `robots.txt` and sitemaps are followed to find child paths, because the
+   interesting stack is rarely at `/` (a WordPress install under `/articles/`, an admin panel
+   under `/invite/`).
+5. **Match** — product tokens plus parsed version ranges decide whether a CVE can affect an
+   asset, with a confidence score. Assets that were blocked or unreachable are **skipped and
+   reported**, never counted as clean.
+6. **Posture** — `kashif assets posture` checks security headers, TLS, exposed metadata files
+   and published email addresses.
+7. *(Phase 2)* **Triage** — an LLM reads the PoC repository and scores it: real, working, or a
    stub; then compiles it into a safe, non-destructive probe.
-6. *(Phase 3)* **Validate** — probes run inside an isolated Docker sandbox behind a scope guard.
+8. *(Phase 3)* **Validate** — probes run inside an isolated Docker sandbox behind a scope guard.
 
 ## Install
 
@@ -77,13 +84,24 @@ kashif feed sync                  # last 2 months of CVE-Watch + EPSS + KEV
 kashif feed ls --tier 1           # what the maintainers vetted today
 
 kashif assets add https://staging.example.com --authorized --tag staging
-kashif assets scan --all          # fingerprint (read-only GETs)
+kashif assets scan --all          # fingerprint + path discovery (read-only GETs)
+kashif assets posture --all       # headers, TLS, exposed files, leaked emails
 kashif match run                  # which of today's CVEs can hit my assets
 kashif match ls
 ```
 
 ```
 CVE-2026-142640 -> asset #1 (0.90) firebox 3.1.10 inside affected range
+```
+
+When a WAF answers instead of the site, Kashif says so instead of reporting a clean result:
+
+```
+#1 https://www.example.com -> nothing detected (blocked)
+   not seen: HTTP 403, cf-mitigated: challenge
+   no findings will be reported for this asset until it is readable
+warning 1 asset(s) were not readable. If a WAF blocks the scanner, allowlist its
+IP or scan from inside the network.
 ```
 
 ## Screenshots
@@ -108,7 +126,8 @@ CVE-2026-142640 -> asset #1 (0.90) firebox 3.1.10 inside affected range
 | `kashif feed ls [--tier 1] [--status watch] [--search X]` | browse the feed |
 | `kashif feed show CVE-...` | full record for one CVE |
 | `kashif assets add VALUE --authorized` | add an authorized target |
-| `kashif assets scan [ID] --all` | fingerprint targets |
+| `kashif assets scan [ID] --all [--discover/--no-discover]` | fingerprint, discover paths, recover versions |
+| `kashif assets posture [ID] --all` | security headers, TLS, exposed files, published emails |
 | `kashif match run` / `kashif match ls` | match and inspect results |
 | `kashif models ls` / `add` / `test` | manage LLM providers |
 | `kashif ask "..."` | smoke-test your model chain |
