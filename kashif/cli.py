@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import socket
 from pathlib import Path
+from typing import Any
 
-import httpx
 import typer
 from rich import box
 from rich.console import Console
@@ -23,6 +24,7 @@ from .assets.probe import (
     is_verified,
     posture_for,
 )
+from .assets.transport import make_client
 from .config import home, init_config, load_config, models_path
 from .db import CVE, Asset, Match, init_db, session, utcnow
 from .feed.service import sync
@@ -58,8 +60,33 @@ def _version_callback(value: bool) -> None:
 @app.callback()
 def main(
     version: bool = typer.Option(False, "--version", callback=_version_callback, is_eager=True, help="Show version."),
+    user_agent: str | None = typer.Option(None, "--user-agent", help="Override the User-Agent for scan requests."),
+    cookie: str | None = typer.Option(
+        None, "--cookie", help="Cookie header to send (e.g. a cf_clearance you obtained yourself)."
+    ),
+    header: list[str] | None = typer.Option(
+        None, "-H", "--header", help="Extra request header 'Name: value'. Repeatable."
+    ),
+    browser: bool = typer.Option(
+        False, "--browser", help="Send scan requests through Chromium (needed behind a JS challenge)."
+    ),
 ) -> None:
     """Authorized testing only. Only scan systems you own or have written permission to test."""
+    if user_agent:
+        os.environ["KASHIF_HTTP_USER_AGENT"] = user_agent
+    if cookie:
+        os.environ["KASHIF_HTTP_COOKIE"] = cookie
+    if browser:
+        os.environ["KASHIF_HTTP_BROWSER"] = "1"
+    if header:
+        merged: dict[str, str] = {}
+        for item in header:
+            name, _, value = item.partition(":")
+            if not _ or not name.strip():
+                console.print(f"[red]ignoring malformed header[/red] {item!r} (expected 'Name: value')")
+                continue
+            merged[name.strip()] = value.strip()
+        os.environ["KASHIF_HTTP_HEADERS"] = json.dumps(merged)
 
 
 # ---------------------------------------------------------------------------
@@ -532,14 +559,9 @@ def _print_posture(asset_id: int, report: dict) -> None:
     console.print(table)
 
 
-def _client(cfg: dict) -> httpx.Client:
-    return httpx.Client(
-        timeout=cfg["http"]["timeout"],
-        follow_redirects=True,
-        max_redirects=cfg["http"]["max_redirects"],
-        verify=False,
-        headers={"User-Agent": cfg["http"]["user_agent"]},
-    )
+def _client(cfg: dict) -> Any:
+    """HTTP client for scan/posture requests (Chromium when --browser is set)."""
+    return make_client(cfg)
 
 
 # ---------------------------------------------------------------------------

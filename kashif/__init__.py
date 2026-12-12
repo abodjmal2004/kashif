@@ -9,5 +9,11 @@ Authorized testing only. You are responsible for having explicit, written
 permission for every target you point Kashif at.
 """
 
-__version__ = "0.2.0"
+from importlib.metadata import PackageNotFoundError, version
+
+try:  # single source of truth: the installed distribution metadata
+    __version__ = version("kashif-cve")
+except PackageNotFoundError:  # running from a source checkout
+    __version__ = "0.0.0"
+
 __all__ = ["__version__"]

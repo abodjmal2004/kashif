@@ -9,6 +9,7 @@ import importlib
 import httpx
 import pytest
 
+from kashif.assets import transport
 from kashif.assets.probe import (
     VERDICT_AUTH,
     VERDICT_BLOCKED,
@@ -41,7 +42,7 @@ def patch_client(monkeypatch, handler):
         kwargs["transport"] = httpx.MockTransport(handler)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(fp.httpx, "Client", factory)
+    monkeypatch.setattr(transport.httpx, "Client", factory)
 
 
 # ---------------------------------------------------------------------------
@@ -273,3 +274,34 @@ def test_posture_never_flags_on_status_alone(status):
     with client_for(handler) as client:
         report = posture_for(client, "https://lab.test", check_tls=False)
     assert report["exposures"] == []
+
+
+def test_parent_dirs_surface_the_install_root() -> None:
+    from kashif.assets.probe import _parent_dirs
+
+    assert _parent_dirs("/articles/wp-admin/admin-ajax.php") == ["/articles/wp-admin/", "/articles/"]
+    assert _parent_dirs("/invite/admin.php") == ["/invite/"]
+    assert _parent_dirs("/index.php") == []
+
+
+def test_soft_404_homepage_is_not_an_exposed_file():
+    """A server that answers every path with the homepage must not look exposed."""
+    home = "<html><body>Welcome = home page dir</body></html>"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=home)
+
+    with client_for(handler) as client:
+        report = posture_for(client, "https://soft.test", check_tls=False, max_probes=3)
+    assert report["exposures"] == []
+
+
+def test_real_env_file_is_reported():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/.env":
+            return httpx.Response(200, text="APP_KEY=base64:abc\nDB_PASSWORD=hunter2\n")
+        return httpx.Response(200, headers={"content-type": "text/html"}, text="<html><body>hi</body></html>")
+
+    with client_for(handler) as client:
+        report = posture_for(client, "https://leaky.test", check_tls=False, max_probes=2)
+    assert [item["path"] for item in report["exposures"]] == [".env"]

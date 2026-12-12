@@ -141,6 +141,29 @@ from kashif.report import collect, to_markdown
 print(to_markdown(collect(min_confidence=0.6)))
 ```
 
+## Sites behind a WAF
+
+A plain HTTP client gets a 403 from Cloudflare even with a valid `cf_clearance`
+cookie: the challenge is tied to the browser's TLS fingerprint. `--browser`
+sends every scan request through Chromium instead, so the JavaScript challenge
+is solved like a visitor would solve it:
+
+```bash
+pip install 'kashif-cve[browser]' && playwright install chromium
+kashif --browser assets scan --all
+kashif --browser assets posture --all
+```
+
+For a scanner that is allowlisted, or a site that just wants a known identity:
+
+```bash
+kashif --user-agent "Kashif/0.3 (+https://github.com/abodjmal2004/kashif)" assets scan 1
+kashif -H "X-Scanner-Token: ..." --cookie "session=..." assets scan 1
+```
+
+The same values live in `config.yaml` under `http.user_agent`, `http.cookie`,
+`http.headers` and `http.browser`.
+
 ## Screenshots
 
 <p align="center">

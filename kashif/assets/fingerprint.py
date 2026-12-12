@@ -21,11 +21,10 @@ import re
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
-import httpx
-
 from ..config import load_config
 from ..text import HEADER_NAMES, is_weak_needle
 from .probe import VERDICT_OK, VERDICT_UNREACHABLE, classify, recover_version
+from .transport import make_client
 
 STATIC_SIGNATURES: list[tuple[str, str, str]] = [
     (r"wp-content|wp-includes|/wp-json/", "wordpress", "WordPress"),
@@ -146,13 +145,7 @@ def fingerprint(
     }
 
     try:
-        with httpx.Client(
-            timeout=cfg["http"]["timeout"],
-            follow_redirects=True,
-            max_redirects=cfg["http"]["max_redirects"],
-            verify=False,
-            headers={"User-Agent": cfg["http"]["user_agent"]},
-        ) as client:
+        with make_client(cfg) as client:
             response = client.get(url)
             body = response.text[:400_000]
             headers = {k.lower(): v for k, v in response.headers.items()}

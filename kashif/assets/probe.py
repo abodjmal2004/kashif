@@ -236,9 +236,29 @@ def discover_paths(
             continue
         seen.add(path)
         unique.append(path)
+        # A disallowed deep path often points at the app root: robots lists
+        # /articles/wp-admin/ but the WordPress install lives at /articles/,
+        # and that directory is what actually gets fingerprinted.
+        for parent in _parent_dirs(path):
+            if parent not in seen:
+                seen.add(parent)
+                unique.append(parent)
         if len(unique) >= max_paths:
             break
-    return {"paths": unique, "notes": notes}
+    return {"paths": unique[:max_paths], "notes": notes}
+
+
+def _parent_dirs(path: str, depth: int = 2) -> list[str]:
+    """Directories that contain ``path``, closest first, e.g. /a/b/c.php -> /a/b/, /a/."""
+    parts = [p for p in path.split("/") if p]
+    parents: list[str] = []
+    for cut in range(len(parts) - 1, 0, -1):
+        parent = "/" + "/".join(parts[:cut]) + "/"
+        if parent != "/" and parent not in parents:
+            parents.append(parent)
+        if len(parents) >= depth:
+            break
+    return parents
 
 
 # ---------------------------------------------------------------------------
@@ -254,15 +274,20 @@ SECURITY_HEADERS: dict[str, str] = {
     "permissions-policy": "No Permissions-Policy, powerful browser features stay reachable",
 }
 
-# path -> (signature that proves the file is really exposed, description)
+# path -> (regex that proves the file is really exposed, description)
+# Signatures must be impossible for a normal HTML page to contain: a bare "="
+# or "dir" matched every soft-404 page that echoed the homepage with HTTP 200.
 EXPOSURE_PROBES: dict[str, tuple[str, str]] = {
-    ".git/config": ("[core]", "Git repository metadata is downloadable"),
-    ".env": ("=", "Environment file may leak secrets"),
-    ".svn/entries": ("dir", "Subversion metadata is downloadable"),
-    ".DS_Store": ("Bud1", "macOS directory listing is downloadable"),
-    "phpinfo.php": ("phpinfo()", "phpinfo() page is publicly reachable"),
-    "server-status": ("Apache Server Status", "Apache server-status is public"),
-    "wp-config.php.bak": ("DB_PASSWORD", "WordPress config backup leaks credentials"),
+    ".git/config": (r"^\[core\]", "Git repository metadata is downloadable"),
+    ".env": (
+        r"(?m)^\s*(APP_KEY|DB_PASSWORD|DB_HOST|SECRET_KEY|API_KEY|MAIL_PASSWORD)\s*=",
+        "Environment file may leak secrets",
+    ),
+    ".svn/entries": (r"\Adir\s*\n|\A\d+\s*\n", "Subversion metadata is downloadable"),
+    ".DS_Store": (r"\ABud1", "macOS directory listing is downloadable"),
+    "phpinfo.php": (r"phpinfo\(\)", "phpinfo() page is publicly reachable"),
+    "server-status": (r"Apache Server Status", "Apache server-status is public"),
+    "wp-config.php.bak": (r"DB_PASSWORD", "WordPress config backup leaks credentials"),
 }
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
@@ -340,6 +365,9 @@ def posture_for(
         report["tls"] = tls_info(parsed.hostname or "", port)
 
     if exposure_probes and verdict == VERDICT_OK:
+        # Many sites answer every unknown path with the homepage and HTTP 200;
+        # without this baseline each probe would look "exposed".
+        baseline = _body_fingerprint(response.text)
         for index, (path, (signature, description)) in enumerate(EXPOSURE_PROBES.items()):
             if index >= max_probes:
                 break
@@ -350,7 +378,9 @@ def posture_for(
             report["probes"] += 1
             if probe.status_code != 200:
                 continue
-            if signature.lower() not in probe.text.lower():
+            if _body_fingerprint(probe.text) == baseline:
+                continue  # soft 404: the server served the homepage again
+            if not re.search(signature, probe.text):
                 continue
             if "challenge page" in classify(probe.status_code, {}, probe.text)[1]:
                 continue
@@ -362,6 +392,12 @@ def posture_for(
     except Exception:  # noqa: BLE001
         report["security_txt"] = False
     return report
+
+
+def _body_fingerprint(body: str) -> tuple[int, int]:
+    """Cheap identity for a page: (length, checksum) of the trimmed body."""
+    text = " ".join(body.split())
+    return len(text), sum(ord(ch) for ch in text[:4000])
 
 
 def absolute(base: str, path: str) -> str:

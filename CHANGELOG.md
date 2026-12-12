@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+Everything here came out of scanning a live Cloudflare-protected WordPress site:
+the tool reported a clean, empty result on a site it had never actually read.
+
+### Added
+
+- **`--browser` mode.** Scan requests go through a real Chromium, so a
+  JavaScript challenge is solved the way a visitor's browser solves it. Each
+  request gets a fresh context (Cloudflare binds clearance to the client that
+  solved it) and the challenge is waited out before the page is judged.
+  Install with `pip install 'kashif-cve[browser]' && playwright install chromium`.
+- **`--user-agent`, `--cookie` and `-H/--header`** global flags, plus matching
+  `http.user_agent` / `http.cookie` / `http.headers` config keys, for sites that
+  allowlist a scanner or need a session cookie.
+- Parent-directory discovery: robots.txt listing `/articles/wp-admin/` now makes
+  the scanner fingerprint `/articles/`, where the app actually lives.
+
+### Fixed
+
+- **False exposure reports on soft-404 sites.** A server that answers every
+  unknown path with the homepage and HTTP 200 made `.env` and `.svn/entries`
+  look exposed, because the signatures were a bare `=` and `dir`. Exposure
+  probes now compare against the homepage baseline and use signatures that a
+  normal page cannot contain.
+- `kashif --version` printed a hard-coded version that drifted from the package
+  metadata.
+- A page that never finishes loading (a slow wp-admin redirect) aborted the scan;
+  it is now recorded as unreachable and the scan continues.
+
+### Tests
+
+- 50 tests: header/cookie plumbing, browser transport, parent-directory
+  discovery, soft-404 vs real `.env`.
+
 ## [0.2.1] - 2026-12-12
 
 ### Added
