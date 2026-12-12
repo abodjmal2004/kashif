@@ -27,15 +27,15 @@ jobs:
           python-version: ${{ matrix.python }}
 
       - name: Install
-        run: uv pip install --system -e ".[dev]"
+        run: uv sync --extra dev
 
       - name: Lint
         run: |
-          ruff check .
-          ruff format --check .
+          uv run ruff check .
+          uv run ruff format --check .
 
       - name: Test
-        run: pytest -q --cov=kashif --cov-report=term-missing
+        run: uv run pytest -q --cov=kashif --cov-report=term-missing
 
   smoke:
     name: end-to-end smoke
@@ -48,23 +48,23 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: uv pip install --system -e ".[dev]"
+        run: uv sync --extra dev
 
       - name: Lab target
         run: |
           mkdir -p /tmp/lab/wp-content/plugins/firebox
           printf '<html><head><title>lab</title></head><body><link href="/wp-content/plugins/firebox/a.css"></body></html>' > /tmp/lab/index.html
           printf '=== FireBox ===\nStable tag: 3.1.10\n' > /tmp/lab/wp-content/plugins/firebox/readme.txt
-          (cd /tmp/lab && python -m http.server 8081 --bind 127.0.0.1 &) ; sleep 1
+          (cd /tmp/lab && uv run --no-project python -m http.server 8081 --bind 127.0.0.1 &) ; sleep 1
 
       - name: Run Kashif against the lab target
         env:
           KASHIF_HOME: ${{ runner.temp }}/kashif-home
         run: |
-          kashif init
-          kashif feed sync -m 1
+          uv run kashif init
+          uv run kashif feed sync -m 1
           sed -i 's/allow_private_targets: false/allow_private_targets: true/' "$KASHIF_HOME/config.yaml"
-          kashif assets add http://127.0.0.1:8081 --authorized --label lab
-          kashif assets scan --all
-          kashif match run
-          kashif status
+          uv run kashif assets add http://127.0.0.1:8081 --authorized --label lab
+          uv run kashif assets scan --all
+          uv run kashif match run
+          uv run kashif status
