@@ -117,6 +117,16 @@ IP or scan from inside the network.
   <em>Only CVEs that can actually affect your assets, with a confidence score</em>
 </p>
 
+<p align="center">
+  <img src="assets/screenshots/assets.svg" alt="kashif assets ls" width="880"><br>
+  <em>Per-asset verdict: a blocked asset is marked <code>blocked</code>, never counted as clean</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/posture.svg" alt="kashif assets posture" width="880"><br>
+  <em>Security headers, TLS, exposed files and published emails</em>
+</p>
+
 ## Commands
 
 | Command | What it does |
