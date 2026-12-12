@@ -7,6 +7,7 @@
   <a href="https://github.com/abodjmal2004/kashif/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-22d3ee"></a>
   <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6"></a>
   <a href="https://github.com/abodjmal2004/kashif/releases"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-f59e0b"></a>
+  <a href="https://pypi.org/project/kashif-cve/"><img alt="PyPI" src="https://img.shields.io/pypi/v/kashif-cve?color=22d3ee"></a>
   <a href="https://github.com/abodjmal2004/kashif/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/abodjmal2004/kashif?style=social"></a>
 </p>
 
@@ -66,7 +67,7 @@ git clone https://github.com/abodjmal2004/kashif && cd kashif
 uv venv && uv pip install -e .
 
 # or with pipx
-pipx install kashif
+pipx install kashif-cve
 ```
 
 ## Quick start
