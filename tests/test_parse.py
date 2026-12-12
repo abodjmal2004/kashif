@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-from rasd.feed.parse import extract_products, extract_ranges, parse_report, tokens
+from kashif.feed.parse import extract_products, extract_ranges, parse_report, tokens
 
 SAMPLE = """
 ## Tier 2 — Framework-integrated

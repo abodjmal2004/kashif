@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Kashif does not work as documented
+title: "bug: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do **not** include API keys, real target names or scan
+        output that identifies a third party.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: A clear description of the actual behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Commands, config snippets, and a minimal target if relevant.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kashif version
+      description: Output of `kashif --version`
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - feed / parsing
+        - assets / fingerprinting
+        - matching
+        - LLM providers
+        - CLI
+        - packaging / install
+        - other
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Traceback or logs
+      render: shell
+    validations:
+      required: false

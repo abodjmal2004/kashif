@@ -1,6 +1,6 @@
 # Safety and authorized use
 
-Rasd is a testing tool. It sends real network requests to real systems and, from phase 3,
+Kashif is a testing tool. It sends real network requests to real systems and, from phase 3,
 executes validation probes. Used without permission, that is a crime in most countries.
 
 ## Rules
@@ -10,18 +10,18 @@ executes validation probes. Used without permission, that is a crime in most cou
    attestation that it exists.
 2. **Stay in scope.** Do not add hosts, IPs or subdomains outside the agreed scope, even if
    they are reachable.
-3. **No destructive payloads.** Rasd ships with `safety.destructive_payloads: false`.
+3. **No destructive payloads.** Kashif ships with `safety.destructive_payloads: false`.
    Probes are designed to *detect and prove*, not to modify, delete, encrypt or pivot.
 4. **Rate limits.** Keep `safety.max_requests_per_second` low. Production systems may
    degrade under load.
 5. **Private targets are blocked** by default. Labs need
    `safety.allow_private_targets: true`.
-6. **Do not redistribute weaponized exploits.** Rasd links to public artifacts and
+6. **Do not redistribute weaponized exploits.** Kashif links to public artifacts and
    generates *detection* templates; it does not package working exploit code.
 7. **Disclose responsibly.** If you find something on someone else's system, follow that
    program's disclosure policy.
 
-## What Rasd deliberately does not do
+## What Kashif deliberately does not do
 
 - no mass exploitation or self-propagation
 - no credential brute forcing in the default configuration

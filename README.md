@@ -1,111 +1,131 @@
-# Rasd (رصد)
+<p align="center">
+  <img src="assets/brand/banner.png" alt="Kashif" width="860">
+</p>
 
-**AI-assisted, exploit-aware vulnerability validation engine.**
+<p align="center">
+  <a href="https://github.com/kashif-scanner/kashif/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/kashif-scanner/kashif/ci.yml?branch=main&label=CI&color=22d3ee"></a>
+  <a href="https://github.com/kashif-scanner/kashif/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-22d3ee"></a>
+  <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6"></a>
+  <a href="https://github.com/kashif-scanner/kashif/releases"><img alt="Release" src="https://img.shields.io/badge/release-v0.1.0-f59e0b"></a>
+  <a href="https://github.com/kashif-scanner/kashif/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/kashif-scanner/kashif?style=social"></a>
+</p>
 
-Rasd answers one question every morning: *a new public exploit just dropped — does it affect anything I own?*
+<h3 align="center">Find out which new CVEs can actually hit you.</h3>
 
-Instead of starting from "give me an app and I'll hunt for bugs", Rasd starts from the
-**newest public exploit disclosures**, matches them against **your** asset inventory,
-triage-scores the proof-of-concept quality with an LLM, and only then validates against
-targets you are authorized to test.
+<p align="center">
+Kashif mirrors every new public exploit disclosure, matches it against <b>your</b> assets,<br>
+scores the proof-of-concept with an LLM, and only then validates it — inside a sandbox.
+</p>
 
-> **Authorized testing only.** Rasd issues real requests to real systems. Only point it at
-> assets you own or have explicit, written permission to test. Unauthorized testing is
-> illegal in most jurisdictions. See [SAFETY.md](SAFETY.md).
+<p align="center">
+  <img src="assets/brand/terminal-demo.svg" alt="Kashif terminal demo" width="860">
+</p>
 
 ---
 
-## Why another scanner
+## Why Kashif
 
-| | Traditional scanners | Agentic pentesters (Strix, PentAGI, ...) | **Rasd** |
+Every scanner answers "is my app vulnerable to something?". Kashif answers the question you
+actually ask at 9am: **"a new exploit just went public — does it affect anything I own?"**
+
+| | Classic scanners | Agentic pentesters | **Kashif** |
 |---|---|---|---|
-| Starting point | CVE list / crawler | a target | **today's new public exploits** |
-| Noise | high | medium | **filtered: PoC quality triage** |
-| Output | "maybe vulnerable" | PoC | **"this affects you, here is the evidence"** |
+| Starting point | a CVE list or a crawler | a target | **today's new public exploits** |
+| Noise | high (version guesses) | medium | **filtered by AI PoC triage** |
+| Output | "maybe vulnerable" | a PoC | **"this affects you — here is the evidence"** |
 | Cost | low | high (long agent runs) | **low: only relevant CVEs get executed** |
 | Model choice | n/a | usually one provider | **any provider, any key, any role** |
 
-Rasd is not a replacement for Strix or PentAGI — it is the **triage layer in front of them**.
-It decides what deserves a deep agentic run.
-
----
+Kashif is not a replacement for agentic pentesters — it is the **triage layer in front of them**.
+It decides what deserves a deep, expensive run.
 
 ## How it works
 
-1. **Feed** — pulls the [CVE-Watch](https://mra7.dev/cve-watch/) monthly reports (raw
-   markdown from GitHub, no scraping) and parses every entry: CVSS, tier, artifacts,
-   affected products and version ranges.
-2. **Enrich** — EPSS probability and CISA KEV membership for every CVE.
-3. **Fingerprint** — read-only HTTP probing of your assets. Detection signatures are
-   **generated automatically from the feed's own Shodan queries**, so new products are
-   covered the day they are listed.
-4. **Match** — product tokens + parsed version ranges decide whether a CVE can affect an
-   asset, with a confidence score.
-5. *(Phase 2)* **Triage** — an LLM reads the PoC repository and scores it: real, working,
-   or a stub; then compiles it into a safe, non-destructive probe template.
-6. *(Phase 3)* **Validate** — probes run inside an isolated Docker sandbox behind a scope
-   guard (allowlist, rate limit, no destructive payloads).
+<p align="center">
+  <img src="assets/architecture.png" alt="Architecture" width="900">
+</p>
 
----
+1. **Feed** — mirrors the monthly [CVE-Watch](https://github.com/3a7/CVE-Watch) reports (raw
+   markdown from GitHub, no scraping) and parses every entry: CVSS, tier, artifacts, affected
+   products and version ranges.
+2. **Enrich** — EPSS probability and CISA KEV membership for every CVE.
+3. **Fingerprint** — read-only HTTP probing of your assets. Detection signatures are generated
+   **automatically from the feed's own Shodan queries**, so new products are covered the day
+   they are listed.
+4. **Match** — product tokens plus parsed version ranges decide whether a CVE can affect an
+   asset, with a confidence score.
+5. *(Phase 2)* **Triage** — an LLM reads the PoC repository and scores it: real, working, or a
+   stub; then compiles it into a safe, non-destructive probe.
+6. *(Phase 3)* **Validate** — probes run inside an isolated Docker sandbox behind a scope guard.
 
 ## Install
 
 ```bash
-git clone https://github.com/3a7/rasd && cd rasd
+# from source
+git clone https://github.com/kashif-scanner/kashif && cd kashif
 uv venv && uv pip install -e .
-# or: pipx install rasd
+
+# or with pipx
+pipx install kashif
 ```
 
 ## Quick start
 
 ```bash
-rasd init                       # config + models.yaml + database in ~/.rasd
-rasd feed sync                  # last 2 months of CVE-Watch + EPSS + KEV
-rasd feed ls --tier 1           # what the maintainers vetted today
+kashif init                       # config + models.yaml + database in ~/.kashif
+kashif feed sync                  # last 2 months of CVE-Watch + EPSS + KEV
+kashif feed ls --tier 1           # what the maintainers vetted today
 
-rasd assets add https://staging.example.com --authorized --tag staging
-rasd assets scan --all          # fingerprint (read-only)
-rasd match run                  # which of today's CVEs can hit my assets
-rasd match ls
+kashif assets add https://staging.example.com --authorized --tag staging
+kashif assets scan --all          # fingerprint (read-only GETs)
+kashif match run                  # which of today's CVEs can hit my assets
+kashif match ls
 ```
 
-Example output:
-
 ```
-CVE-2026-142640 -> asset #1 (0.90) FireBox 3.1.10 inside affected range
-CVE-2026-149483 -> asset #2 (0.50) Reposilite detected, version unknown
+CVE-2026-142640 -> asset #1 (0.90) firebox 3.1.10 inside affected range
 ```
 
----
+## Screenshots
+
+<p align="center">
+  <img src="assets/screenshots/feed-ls.svg" alt="kashif feed ls" width="880"><br>
+  <em>What landed today, ranked by exploit credibility</em>
+</p>
+
+<p align="center">
+  <img src="assets/screenshots/match-ls.svg" alt="kashif match ls" width="880"><br>
+  <em>Only CVEs that can actually affect your assets, with a confidence score</em>
+</p>
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `rasd init` | create config, models template and database |
-| `rasd status` | counters for feed, assets, matches |
-| `rasd feed sync [-m N]` | download + parse + enrich N monthly reports |
-| `rasd feed ls [--tier 1] [--status watch] [--search X]` | browse the feed |
-| `rasd feed show CVE-...` | full record for one CVE |
-| `rasd assets add VALUE --authorized` | add an authorized target |
-| `rasd assets scan [ID] --all` | fingerprint targets |
-| `rasd match run / ls` | match and inspect results |
-| `rasd models ls / add / test` | manage LLM providers |
-| `rasd ask "..."` | smoke-test your model chain |
+| `kashif init` | create config, models template and database |
+| `kashif status` | counters for feed, assets and matches |
+| `kashif feed sync [-m N]` | download + parse + enrich N monthly reports |
+| `kashif feed ls [--tier 1] [--status watch] [--search X]` | browse the feed |
+| `kashif feed show CVE-...` | full record for one CVE |
+| `kashif assets add VALUE --authorized` | add an authorized target |
+| `kashif assets scan [ID] --all` | fingerprint targets |
+| `kashif match run` / `kashif match ls` | match and inspect results |
+| `kashif models ls` / `add` / `test` | manage LLM providers |
+| `kashif ask "..."` | smoke-test your model chain |
 
 ## Models: no vendor lock-in
 
-`~/.rasd/models.yaml` maps **providers → keys → models**, and **roles → ordered chains**.
-Any OpenAI-compatible endpoint works, including ones Rasd has never heard of:
+`~/.kashif/models.yaml` maps **providers → keys → models**, and **roles → ordered chains**.
+Any OpenAI-compatible endpoint works, including ones Kashif has never heard of:
 
 ```bash
-rasd models add mylab --base-url https://llm.internal/v1 --api-key env:LAB_KEY --model my-model
+kashif models add mylab --base-url https://llm.internal/v1 --api-key env:LAB_KEY --model my-model
 ```
 
-* multiple keys per provider, rotated round-robin
-* automatic failover down the role chain (`triage` → `fallback`)
-* native adapters for `openai`, `anthropic`, `gemini`, `ollama`
-* keys can be literal or `env:VAR_NAME`
+- multiple keys per provider, rotated round-robin
+- automatic failover down the role chain (`triage` → `fallback`)
+- native adapters for `openai`, `anthropic`, `gemini`, `ollama`
+- keys can be literal or `env:VAR_NAME`
 
 ```yaml
 providers:
@@ -114,45 +134,61 @@ providers:
   deepseek:  { type: openai, base_url: https://api.deepseek.com/v1,
                keys: [env:DEEPSEEK_API_KEY], models: [deepseek-v4-pro] }
 roles:
-  triage:  [deepseek/deepseek-v4-pro]
-  analyst: [anthropic/claude-opus-5-5]
+  triage:   [deepseek/deepseek-v4-pro]
+  analyst:  [anthropic/claude-opus-5-5]
   fallback: [ollama/qwen3-coder]
 ```
 
 ## Safety model
 
-* `assets add` refuses targets without `--authorized`
-* private/loopback targets are skipped unless `safety.allow_private_targets: true`
-* phase 1 only issues read-only `GET` requests
-* destructive payloads are disabled by default and will stay opt-in
-* every action is recorded in the `runs` table
+> **Authorized testing only.** Kashif sends real requests to real systems. Only point it at
+> assets you own or have explicit, written permission to test.
 
-## Layout
+- `assets add` refuses targets without `--authorized`
+- private and loopback targets are skipped unless `safety.allow_private_targets: true`
+- phase 1 only issues read-only `GET` requests
+- destructive payloads are disabled by default and will stay opt-in
+- every action is recorded in the `runs` table
+
+Read [SAFETY.md](SAFETY.md) before your first scan.
+
+## Project layout
 
 ```
-rasd/
-  cli.py            command line
-  config.py         ~/.rasd/config.yaml + models.yaml
-  db.py             SQLAlchemy models (cves, assets, matches, runs)
-  feed/parse.py     CVE-Watch markdown parser, product/version extraction
-  feed/source.py    GitHub raw fetch
-  feed/enrich.py    EPSS, CISA KEV, NVD
-  assets/fingerprint.py   HTTP fingerprinting + feed-derived signatures
-  match/matcher.py  version ranges + product tokens -> matches
-  llm/client.py     multi-provider client with rotation and failover
+kashif/
+  cli.py                   command line
+  config.py                ~/.kashif/config.yaml + models.yaml
+  db.py                    SQLAlchemy models (cves, assets, matches, runs)
+  feed/parse.py            CVE-Watch markdown parser, product/version extraction
+  feed/source.py           GitHub raw fetch
+  feed/enrich.py           EPSS, CISA KEV, NVD
+  assets/fingerprint.py    HTTP fingerprinting + feed-derived signatures
+  match/matcher.py         version ranges + product tokens -> matches
+  llm/client.py            multi-provider client with rotation and failover
+assets/brand/              logo, banner, animated demo, build scripts
 ```
 
 ## Roadmap
 
-- [x] Phase 1 — feed mirror, enrichment, asset inventory, fingerprinting, matching
-- [ ] Phase 2 — LLM PoC triage and probe compilation
-- [ ] Phase 3 — sandbox executor with scope guard
-- [ ] Phase 4 — reports (HTML/JSON/SARIF) and dashboard
-- [ ] Phase 5 — Python SDK, MCP server, PyPI release
+- [x] **Phase 1** — feed mirror, enrichment, asset inventory, fingerprinting, matching
+- [ ] **Phase 2** — LLM PoC triage and safe probe compilation
+- [ ] **Phase 3** — sandbox executor with scope guard
+- [ ] **Phase 4** — reports (HTML/JSON/SARIF) and dashboard
+- [ ] **Phase 5** — Python SDK, MCP server, PyPI release
+
+## Contributing
+
+Contributions are very welcome — new fingerprint sources, parsers, LLM adapters, docs and
+tests. Start with [CONTRIBUTING.md](CONTRIBUTING.md), look for issues labelled
+`good first issue`, and read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+Found a security problem in Kashif itself? Please follow [SECURITY.md](SECURITY.md) instead of
+opening a public issue.
 
 ## License
 
-AGPL-3.0-or-later. If you run a modified Rasd as a network service, you must publish your
-changes. Commercial licensing is available for embedding Rasd in closed products.
+[AGPL-3.0-or-later](LICENSE). If you run a modified Kashif as a network service, you must
+publish your changes. Commercial licensing is available for embedding Kashif in closed
+products.
 
-Built by [mra7](https://mra7.dev).
+<p align="center"><sub>Kashif — كاشف — the one that reveals.</sub></p>

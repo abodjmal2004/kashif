@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-from rasd.assets.fingerprint import signatures_from_cve
-from rasd.match.matcher import _product_match, version_in_ranges
+from kashif.assets.fingerprint import signatures_from_cve
+from kashif.match.matcher import _product_match, version_in_ranges
 
 RANGES = [{"lo": None, "hi": "3.1.17", "hi_inclusive": True}]
 
@@ -32,9 +32,7 @@ def test_product_match():
 
 
 def test_signatures_from_shodan_query():
-    sigs = signatures_from_cve(
-        {"cve_id": "CVE-2026-142640", "shodan_query": 'http.html:"wp-content/plugins/firebox"'}
-    )
+    sigs = signatures_from_cve({"cve_id": "CVE-2026-142640", "shodan_query": 'http.html:"wp-content/plugins/firebox"'})
     kinds = {sig["kind"] for sig in sigs}
     assert "html" in kinds
     assert "wp_plugin" in kinds

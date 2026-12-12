@@ -1,11 +1,11 @@
 [project]
-name = "rasd"
+name = "kashif"
 version = "0.1.0"
-description = "Rasd - AI-assisted, exploit-aware vulnerability validation engine"
+description = "Kashif - AI-assisted, exploit-aware vulnerability validation engine"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "AGPL-3.0-or-later" }
-authors = [{ name = "mra7", url = "https://mra7.dev" }]
+authors = [{ name = "Kashif contributors" }]
 keywords = ["security", "cve", "pentest", "vulnerability", "ai"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -24,21 +24,36 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
 
 [project.scripts]
-rasd = "rasd.cli:app"
+kashif = "kashif.cli:app"
 
 [project.urls]
-Homepage = "https://mra7.dev/rasd"
-Repository = "https://github.com/3a7/rasd"
+Homepage = "https://github.com/kashif-scanner/kashif"
+Repository = "https://github.com/kashif-scanner/kashif"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["rasd"]
+packages = ["kashif"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4"]
+ignore = ["E501", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101"]
+
+[tool.coverage.run]
+source = ["kashif"]
+omit = ["kashif/__init__.py"]

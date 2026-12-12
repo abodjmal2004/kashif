@@ -1,0 +1,37 @@
+direction: right
+
+sources: "1 · Data Sources" {
+  a1: "CVE-Watch feed\nnew public PoCs"
+  a2: "NVD · EPSS · CISA KEV"
+  a3: "Asset inventory\ndomains · tech · versions"
+}
+
+engine: "2 · Core Engine (Python)" {
+  b1: "Feed Ingestor\n+ Enricher"
+  b2: "Asset Matcher\nCPE / versions"
+  b3: "AI PoC Triage\nreal? working? safe?"
+  b4: "Probe Compiler\nPoC → safe YAML"
+  b5: "Scope Guard\nallowlist · rate limit"
+  b6: "Sandbox Executor\nisolated Docker"
+  b7: "AI Analyst\nimpact · fix · patch"
+  b1 -> b2 -> b3 -> b4 -> b5 -> b6 -> b7
+}
+
+out: "3 · Interfaces & Outputs" {
+  d1: "CLI"
+  d2: "Python SDK"
+  d3: "REST API"
+  d4: "MCP Server"
+  d5: "Web Dashboard\nkashif.dev"
+  d6: "Reports\nHTML · JSON · SARIF"
+}
+
+sources.a1 -> engine.b1
+sources.a2 -> engine.b1
+sources.a3 -> engine.b2
+engine.b7 -> out.d5
+engine.b7 -> out.d6
+engine.b7 -> out.d1
+engine.b7 -> out.d2
+engine.b7 -> out.d3
+engine.b7 -> out.d4
