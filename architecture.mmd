@@ -1,0 +1,34 @@
+flowchart TB
+    subgraph S["1 · Data Sources"]
+        direction LR
+        A1["CVE-Watch feed<br/>new public PoCs"]
+        A2["NVD · EPSS · CISA KEV"]
+        A3["Your asset inventory<br/>domains, tech, versions"]
+    end
+
+    subgraph C["2 · Core Engine (Python)"]
+        direction TB
+        B1["Feed Ingestor + Enricher"]
+        B2["Asset Matcher<br/>CPE / version ranges"]
+        B3["AI PoC Triage<br/>real? working? safe?"]
+        B4["Probe Compiler<br/>PoC → safe YAML template"]
+        B5["Scope Guard<br/>allowlist · rate limit · no destructive payloads"]
+        B6["Sandbox Executor<br/>isolated Docker"]
+        B7["AI Analyst<br/>impact · remediation · patch diff"]
+        B1 --> B2 --> B3 --> B4 --> B5 --> B6 --> B7
+    end
+
+    subgraph O["3 · Interfaces & Outputs"]
+        direction LR
+        D1["CLI"]
+        D2["Python SDK"]
+        D3["REST API"]
+        D4["MCP Server"]
+        D5["Web Dashboard<br/>mra7.dev"]
+        D6["Reports<br/>HTML · JSON · SARIF"]
+    end
+
+    A1 --> B1
+    A2 --> B1
+    A3 --> B2
+    C --> O
