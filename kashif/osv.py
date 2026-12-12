@@ -210,6 +210,7 @@ def check_tech(tech: dict[str, Any], timeout: float = 20.0) -> list[dict[str, An
                 "score": score,
                 "fixed_in": fixed_in(vuln, package),
                 "summary": (vuln.get("summary") or "").strip()[:200],
+                "details": (vuln.get("details") or "").strip()[:400],
                 "url": f"https://osv.dev/vulnerability/{vuln.get('id')}",
             }
         )

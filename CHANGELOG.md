@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-12
+
+A version match is not a finding. Two Kadence advisories on a real site turned out to
+be real CVEs whose exploit path did not exist there: the theme ships a carousel that
+only matters when visitor markup is rendered, and a bbPress template that only matters
+when bbPress is installed. Reporting those as "vulnerable" is how a scanner loses
+trust, so every version match now carries an exposure verdict.
+
+### Added
+
+- **Exposure verification in `check`** (`--verify`, on by default; `--no-verify` to
+  skip). The live site is read once per asset — a post page, the registration page and
+  the usual forum paths — and each finding is labelled `likely`, `unlikely` or
+  `unknown` with the reason:
+  - `unlikely` when an observed prerequisite is missing (bbPress returns 404, comments
+    are closed, no carousel markup is rendered);
+  - `likely` when the surface the advisory needs is reachable;
+  - `unknown` when the site blocks the check (WAF pages are never read as "present").
+- **Automatic Chromium fallback**: if the prerequisite pages answer 403/503, the check
+  is retried through the browser transport.
+- **Subdirectory-aware checks**: a WordPress install under `/articles/` is probed there,
+  not at the domain root.
+- The exposure column in `kashif report`, and `exposure_context` in the asset metadata
+  so the observations can be audited later.
+- `kashif check --browser`, and `--json` now prints plain JSON instead of a wrapped
+  Rich render.
+
 ## [0.4.0] - 2026-12-12
 
 Scanning one real WordPress site behind Cloudflare showed that detection was only

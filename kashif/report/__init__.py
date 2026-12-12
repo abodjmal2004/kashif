@@ -146,15 +146,19 @@ def to_markdown(report: dict[str, Any]) -> str:
         if known:
             lines += ["### Known vulnerabilities for the detected versions (OSV)", ""]
             lines += [
-                "| Severity | Score | Product | Version | Fixed in | CVE | Summary |",
-                "|---|---|---|---|---|---|---|",
+                "| Severity | Score | Product | Version | Fixed in | CVE | Exposure | Summary |",
+                "|---|---|---|---|---|---|---|---|",
             ]
             for row in known:
                 summary = (row.get("summary") or "").replace("|", "\\|")
                 cve = f"[{row['cve']}]({row['url']})" if row.get("url") else (row.get("cve") or "")
+                exposure = row.get("exposure") or {}
+                label = exposure.get("status", "-")
+                if exposure.get("reason"):
+                    label = f"{label}: {exposure['reason']}".replace("|", "\\|")
                 lines.append(
                     f"| {row['severity']} | {row['score'] if row['score'] is not None else '-'} | "
-                    f"{row['product']} | {row['version']} | {row['fixed_in'] or '-'} | {cve} | {summary} |"
+                    f"{row['product']} | {row['version']} | {row['fixed_in'] or '-'} | {cve} | {label} | {summary} |"
                 )
             lines.append("")
         lines.append("")

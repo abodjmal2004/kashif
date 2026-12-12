@@ -120,7 +120,22 @@ theme history, not just the last two monthly reports. Ranges are filtered locall
 ```bash
 kashif check --all
 kashif check 1 --min-severity high --json
+kashif check 1 --no-verify        # version matching only, no live prerequisite checks
 ```
+
+**A version match is not a finding.** `check` reads the live site once (a post page,
+the registration page and the usual forum paths) and labels every advisory:
+
+| Verdict | Meaning |
+|---|---|
+| `likely` | the surface the CVE needs is reachable (comment form, forum, carousel) |
+| `unlikely` | a prerequisite is missing — bbPress returns 404, comments are closed, no carousel is rendered |
+| `unknown` | the site blocked the check; WAF pages are never read as "present" |
+
+Two real Kadence advisories on a live site came back `unlikely` for exactly this
+reason: the carousel XSS needs visitor markup rendered as a carousel, and the bbPress
+template XSS needs bbPress installed. Both are worth patching; neither was exploitable
+there. If the prerequisite pages answer 403/503, the check is retried through Chromium.
 
 **WordPress is enumerated, not guessed.** Slugs come from `/wp-content/plugins/<slug>/`
 and `/wp-content/themes/<slug>/` in the page, and versions from each plugin's
@@ -241,7 +256,7 @@ The same values live in `config.yaml` under `http.user_agent`, `http.cookie`,
 | `kashif assets scan [ID] --all [--discover/--no-discover]` | fingerprint, discover paths, recover versions |
 | `kashif assets posture [ID] --all` | security headers, TLS, exposed files, published emails |
 | `kashif match run` / `kashif match ls` | match and inspect results |
-| `kashif check [ID] [--all] [--min-severity X] [--json]` | known CVEs for the detected versions (OSV.dev) |
+| `kashif check [ID] [--all] [--min-severity X] [--json] [--no-verify]` | known CVEs for the detected versions (OSV.dev), each labelled with an exposure verdict |
 | `kashif poc CVE-... / --asset N [--working]` | public PoCs and Nuclei templates |
 | `kashif triage CVE-... --asset N` | LLM verdict: usable here or not, and a safe check |
 | `kashif report [-o FILE] [--format md\|json] [--min-confidence N] [--asset ID]` | export findings grouped by asset |

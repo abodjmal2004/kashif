@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
 import json
 import os
@@ -28,6 +29,8 @@ from .assets.probe import (
 from .assets.transport import make_client
 from .config import home, init_config, load_config, models_path
 from .db import CVE, Asset, Match, init_db, session, utcnow
+from .exposure import assess
+from .exposure import gather as gather_exposure
 from .feed.service import sync
 from .llm.client import LLMError, add_provider, chat, list_providers, test_provider
 from .match.matcher import match_all
@@ -586,6 +589,40 @@ def _client(cfg: dict) -> Any:
     return make_client(cfg)
 
 
+def exposure_base(asset: Any) -> str:
+    """Where the CMS actually lives (WordPress is often installed under a sub-path)."""
+    for item in asset.tech or []:
+        path = str(item.get("path") or "/")
+        if str(item.get("name", "")).lower().startswith("wordpress") and path != "/":
+            return asset.value.rstrip("/") + "/" + path.strip("/") + "/"
+    return asset.value
+
+
+def observe_exposure(base_url: str, cfg: dict) -> dict[str, Any]:
+    """Read the live site for the surfaces a stored vulnerability would need."""
+    client = _client(cfg)
+    try:
+        context = gather_exposure(client, base_url)
+    finally:
+        closer = getattr(client, "close", None)
+        if callable(closer):
+            with contextlib.suppress(Exception):
+                closer()
+    if context.get("home_status") in {403, 503} and not (cfg.get("http") or {}).get("browser"):
+        retry_cfg = dict(cfg)
+        retry_cfg["http"] = {**(cfg.get("http") or {}), "browser": True}
+        browser_client = _client(retry_cfg)
+        try:
+            with contextlib.suppress(Exception):
+                retried = gather_exposure(browser_client, base_url)
+                if retried.get("home_status") and retried["home_status"] < 400:
+                    context = retried
+        finally:
+            with contextlib.suppress(Exception):
+                browser_client.close()
+    return context
+
+
 # ---------------------------------------------------------------------------
 # match
 # ---------------------------------------------------------------------------
@@ -741,10 +778,19 @@ def cmd_check(
     asset_id: int | None = typer.Argument(None),
     all_assets: bool = typer.Option(False, "--all", help="Check every scanned asset."),
     min_severity: str = typer.Option("low", "--min-severity", help="low|medium|high|critical"),
+    verify: bool = typer.Option(
+        True,
+        "--verify/--no-verify",
+        help="Observe exploit prerequisites (comments, forums, carousel) on the live site.",
+    ),
+    browser: bool = typer.Option(False, "--browser", help="Use Chromium for the prerequisite checks."),
     as_json: bool = typer.Option(False, "--json", help="Print JSON instead of a table."),
 ) -> None:
     """Look up known vulnerabilities for every detected technology and version (OSV.dev)."""
     init_db()
+    cfg = load_config()
+    if browser:
+        cfg.setdefault("http", {})["browser"] = True
     threshold = SEVERITY_ORDER.get(min_severity.lower())
     if threshold is None:
         console.print("[red]--min-severity expects low, medium, high or critical[/red]")
@@ -776,14 +822,20 @@ def cmd_check(
                         findings.extend(rows)
             findings = [row for row in findings if SEVERITY_ORDER.get(row["severity"], 0) >= threshold]
             findings.sort(key=lambda row: (-SEVERITY_ORDER.get(row["severity"], 0), row["product"]))
+            if findings and verify:
+                context = observe_exposure(exposure_base(asset), cfg)
+                for row in findings:
+                    row["exposure"] = assess(row.get("summary", ""), row.get("details", ""), context)
             meta = dict(asset.meta or {})
             meta["osv"] = findings
+            if findings and verify:
+                meta["exposure_context"] = context
             asset.meta = meta
             db.commit()
             results[asset.id] = findings
 
     if as_json:
-        console.print(json.dumps({"assets": {str(k): v for k, v in results.items()}}, indent=2, ensure_ascii=False))
+        typer.echo(json.dumps({"assets": {str(k): v for k, v in results.items()}}, indent=2, ensure_ascii=False))
         return
 
     for current_id, findings in results.items():
@@ -791,10 +843,12 @@ def cmd_check(
             console.print(f"[green]#{current_id}[/green] no known vulnerabilities for the detected versions")
             continue
         table = Table(title=f"#{current_id} — {len(findings)} known vulnerabilities", box=box.SIMPLE_HEAD)
-        for column in ("Severity", "Score", "Product", "Version", "Fixed in", "CVE", "Summary"):
+        for column in ("Severity", "Score", "Product", "Version", "Fixed in", "CVE", "Exposure", "Summary"):
             table.add_column(column)
         for row in findings[:40]:
             color = {"critical": "red", "high": "red", "medium": "yellow"}.get(row["severity"], "dim")
+            exposure = (row.get("exposure") or {}).get("status", "-")
+            exposure_color = {"likely": "red", "unlikely": "dim", "unknown": "yellow"}.get(exposure, "dim")
             table.add_row(
                 f"[{color}]{row['severity']}[/{color}]",
                 f"{row['score']}" if row["score"] is not None else "-",
@@ -802,9 +856,14 @@ def cmd_check(
                 row["version"],
                 row["fixed_in"] or "-",
                 row["cve"] or row["id"],
+                f"[{exposure_color}]{exposure}[/{exposure_color}]",
                 row["summary"][:70],
             )
         console.print(table)
+        for row in findings[:40]:
+            reason = (row.get("exposure") or {}).get("reason")
+            if reason:
+                console.print(f"[dim]{row['cve'] or row['id']}: {reason}[/dim]")
         if len(findings) > 40:
             console.print(f"[dim]... and {len(findings) - 40} more (use --json)[/dim]")
 
