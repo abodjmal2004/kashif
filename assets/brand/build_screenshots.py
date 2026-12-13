@@ -7,6 +7,7 @@ Usage: KASHIF_HOME=~/.kashif-demo python assets/brand/build_screenshots.py
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from pathlib import Path
 
 from rich.console import Console
@@ -22,6 +23,7 @@ SCREENSHOTS = [
     ("feed-ls", ["feed", "ls", "--tier", "1", "-n", "8"], "kashif feed ls --tier 1", 104),
     ("assets", ["assets", "ls"], "kashif assets ls", 96),
     ("match-ls", ["match", "ls"], "kashif match ls", 88),
+    ("posture", ["assets", "posture", "1"], "kashif assets posture 1", 92),
 ]
 
 # Rich exports with "Fira Code" which most viewers do not have; swap in a stack
@@ -33,6 +35,8 @@ def main() -> None:
     runner = CliRunner()
     for name, args, title, width in SCREENSHOTS:
         console = Console(record=True, width=width, force_terminal=True, color_system="truecolor")
+        # A recorded console would bake the spinner frame into the image.
+        console.status = lambda *args, **kwargs: nullcontext()  # type: ignore[method-assign]
         cli.console = console
         runner.invoke(cli.app, args)
         path = OUT / f"{name}.svg"
