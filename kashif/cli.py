@@ -608,7 +608,12 @@ def observe_exposure(base_url: str, cfg: dict) -> dict[str, Any]:
         if callable(closer):
             with contextlib.suppress(Exception):
                 closer()
-    if context.get("home_status") in {403, 503} and not (cfg.get("http") or {}).get("browser"):
+    partial = context.get("home_status") is not None and (
+        context.get("home_status") in {403, 503}
+        or context.get("comments_open") is None
+        or context.get("carousel") is None
+    )
+    if partial and not (cfg.get("http") or {}).get("browser"):
         retry_cfg = dict(cfg)
         retry_cfg["http"] = {**(cfg.get("http") or {}), "browser": True}
         browser_client = _client(retry_cfg)
@@ -842,9 +847,14 @@ def cmd_check(
         if not findings:
             console.print(f"[green]#{current_id}[/green] no known vulnerabilities for the detected versions")
             continue
-        table = Table(title=f"#{current_id} — {len(findings)} known vulnerabilities", box=box.SIMPLE_HEAD)
-        for column in ("Severity", "Score", "Product", "Version", "Fixed in", "CVE", "Exposure", "Summary"):
-            table.add_column(column)
+        table = Table(title=f"#{current_id} — {len(findings)} known vulnerabilities", box=box.SIMPLE_HEAD, pad_edge=False)
+        table.add_column("Sev", no_wrap=True)
+        table.add_column("Score", justify="right", no_wrap=True)
+        table.add_column("Product", no_wrap=True)
+        table.add_column("Version", no_wrap=True)
+        table.add_column("Fixed in", no_wrap=True)
+        table.add_column("CVE", no_wrap=True)
+        table.add_column("Exposure", no_wrap=True)
         for row in findings[:40]:
             color = {"critical": "red", "high": "red", "medium": "yellow"}.get(row["severity"], "dim")
             exposure = (row.get("exposure") or {}).get("status", "-")
@@ -857,13 +867,15 @@ def cmd_check(
                 row["fixed_in"] or "-",
                 row["cve"] or row["id"],
                 f"[{exposure_color}]{exposure}[/{exposure_color}]",
-                row["summary"][:70],
             )
         console.print(table)
         for row in findings[:40]:
+            cve = row["cve"] or row["id"]
+            summary = row.get("summary") or ""
+            console.print(f"[bold]{cve}[/bold] [dim]{summary[:110]}[/dim]")
             reason = (row.get("exposure") or {}).get("reason")
             if reason:
-                console.print(f"[dim]{row['cve'] or row['id']}: {reason}[/dim]")
+                console.print(f"    [dim]→ {reason}[/dim]")
         if len(findings) > 40:
             console.print(f"[dim]... and {len(findings) - 40} more (use --json)[/dim]")
 

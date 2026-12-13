@@ -4,6 +4,31 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-13
+
+Exposure verification is only useful if you can see what it looked at. On a site whose
+theme renders a carousel on article pages, the first version read the homepage, found no
+comment form and answered `unlikely` — a false negative on a page that had both. The
+homepage is not the site; the page that renders the surface is.
+
+### Changed
+
+- `check` prints the CVE id in full (it was truncated at 80 columns) and moves the
+  summary and the exposure reason to an indented line under the table.
+- Exposure reasons name the URL they were observed on, e.g.
+  `a comment form is reachable (https://example.com/blog/a-post/)`.
+- The exposure context now records every URL it probed with its HTTP status
+  (`home`, `post template`, `self-registration`, `bbPress forum`), so `--json` and the
+  stored asset metadata show exactly what the verdict was based on.
+
+### Fixed
+
+- A blocked post page no longer counts as "no carousel": the absence is only concluded
+  from a page that actually loaded.
+- When the homepage loads but the post page is blocked, `check` retries the whole
+  observation through Chromium instead of returning `unknown` while a browser is
+  available.
+
 ## [0.5.1] - 2026-12-13
 
 ### Changed

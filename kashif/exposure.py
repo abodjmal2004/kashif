@@ -74,9 +74,11 @@ def gather(client: Any, base_url: str) -> dict[str, Any]:
         "registration_open": None,
         "bbpress": None,
         "carousel": None,
+        "evidence": [],
     }
     if status is None:
         return context
+    context["evidence"].append({"url": base_url, "status": status, "used": "home"})
 
     post_url = find_post_url(base_url, home)
     page = home
@@ -84,6 +86,7 @@ def gather(client: Any, base_url: str) -> dict[str, Any]:
     if post_url:
         context["post_url"] = post_url
         post_status, post_body = _get(client, post_url)
+        context["evidence"].append({"url": post_url, "status": post_status, "used": "post template"})
         if post_status is not None and post_status < 400:
             page = post_body
             post_loaded = True
@@ -98,18 +101,22 @@ def gather(client: Any, base_url: str) -> dict[str, Any]:
 
     if CAROUSEL_RE.search(page):
         context["carousel"] = True
-    elif post_url:
+    elif post_loaded:
         context["carousel"] = False
 
     root = base_url if base_url.endswith("/") else base_url + "/"
-    reg_status, reg_body = _get(client, urljoin(root, "wp-login.php?action=register"))
+    reg_url = urljoin(root, "wp-login.php?action=register")
+    reg_status, reg_body = _get(client, reg_url)
+    context["evidence"].append({"url": reg_url, "status": reg_status, "used": "self-registration"})
     if reg_status is not None and REGISTER_CLOSED_RE.search(reg_body):
         context["registration_open"] = False
     elif reg_status is not None and reg_status < 400 and REGISTER_FORM_RE.search(reg_body):
         context["registration_open"] = True
 
     for path in ("forums/", "forums/forum/"):
-        forum_status, forum_body = _get(client, urljoin(root, path))
+        forum_url = urljoin(root, path)
+        forum_status, forum_body = _get(client, forum_url)
+        context["evidence"].append({"url": forum_url, "status": forum_status, "used": "bbPress forum"})
         if forum_status is not None and forum_status < 400 and _bbpress_page(forum_body):
             context["bbpress"] = True
             break
@@ -171,22 +178,26 @@ def assess(summary: str, details: str = "", context: dict[str, Any] | None = Non
         if value is False:
             missing.append("comments are closed — no anonymous place to store markup")
         elif value is True:
-            present.append("a comment form is reachable")
+            where = context.get("post_url")
+            present.append(f"a comment form is reachable ({where})" if where else "a comment form is reachable")
 
     if "carousel" in needs:
         value = context.get("carousel")
         if value is False:
             missing.append("no carousel/slider markup is rendered on the site")
         elif value is True:
-            present.append("carousel markup is rendered")
+            present.append("carousel markup is rendered on the same page")
 
     if "user_content" in needs and "comments" not in needs and "bbpress" not in needs:
         comments = context.get("comments_open")
         registration = context.get("registration_open")
         if comments is False and registration is False:
             missing.append("no comment form and self-registration is disabled")
-        elif comments is True or registration is True:
-            present.append("a user-content surface is reachable")
+        elif comments is True:
+            where = context.get("post_url")
+            present.append(f"a comment form is reachable ({where})" if where else "a comment form is reachable")
+        elif registration is True:
+            present.append("self-registration is open, so visitors can create content")
 
     if missing:
         return {"status": "unlikely", "reason": "; ".join(missing + present)}
