@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
+### Changed
+
+- Dependabot refresh: `typer>=0.29.3`, `rich>=15.0.0`, `pyyaml>=6.0.4`,
+  `packaging>=26.4`, plus `actions/checkout@v7`, `astral-sh/setup-uv@v7`,
+  `actions/upload-artifact@v7`, `actions/download-artifact@v8` and
+  `softprops/action-gh-release@v3`. All nine PRs were rebased on main, passed CI
+  and were merged; the test suite and the CLI were re-checked against the new
+  majors before tagging.
+
 ## [0.5.0] - 2026-12-12
 
 A version match is not a finding. Two Kadence advisories on a real site turned out to
