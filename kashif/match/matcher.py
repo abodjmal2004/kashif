@@ -6,7 +6,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ..assets.probe import is_verified
 from ..db import CVE, Asset, Match, session
+from ..text import GENERIC_TOKENS
 
 TOKEN_SPLIT_RE = re.compile(r"[^A-Za-z0-9]+")
 
@@ -53,56 +55,6 @@ def _tech_tokens(tech: dict[str, Any]) -> set[str]:
 
 
 RARE_TOKEN_MAX_DF = 3
-
-# Words that appear in dozens of product names; on their own they never
-# identify a product ("content", "widgets", "framework", ...).
-GENERIC_TOKENS = {
-    "admin",
-    "auth",
-    "builder",
-    "cache",
-    "client",
-    "cloud",
-    "content",
-    "database",
-    "desktop",
-    "element",
-    "engine",
-    "form",
-    "forms",
-    "framework",
-    "gateway",
-    "golang",
-    "http",
-    "https",
-    "java",
-    "javascript",
-    "json",
-    "linux",
-    "manager",
-    "nodejs",
-    "panel",
-    "perl",
-    "php",
-    "platform",
-    "plugin",
-    "plugins",
-    "portal",
-    "python",
-    "ruby",
-    "selector",
-    "server",
-    "service",
-    "session",
-    "system",
-    "token",
-    "tool",
-    "utils",
-    "web",
-    "widget",
-    "widgets",
-    "windows",
-}
 
 
 def token_document_frequency(cves: list[CVE]) -> dict[str, int]:
@@ -199,8 +151,16 @@ def match_asset(
     return results
 
 
-def match_all(min_cvss: float = 0.0, asset_id: int | None = None) -> list[dict[str, Any]]:
-    """Run matching for every (or one) asset and persist the results."""
+def match_all(
+    min_cvss: float = 0.0,
+    asset_id: int | None = None,
+    skipped: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Run matching for every (or one) asset and persist the results.
+
+    Assets whose last scan was blocked or failed are skipped: they were never
+    seen, so reporting "no matches" for them would be misleading.
+    """
     results: list[dict[str, Any]] = []
     with session() as db:
         query = db.query(CVE)
@@ -214,6 +174,18 @@ def match_all(min_cvss: float = 0.0, asset_id: int | None = None) -> list[dict[s
             assets = [asset for asset in assets if asset.id == asset_id]
 
         for asset in assets:
+            if not is_verified(asset.meta):
+                if skipped is not None:
+                    meta = asset.meta or {}
+                    skipped.append(
+                        {
+                            "asset_id": asset.id,
+                            "value": asset.value,
+                            "verdict": meta.get("verdict") or "unscanned",
+                            "reason": meta.get("verdict_reason") or meta.get("error") or "not scanned yet",
+                        }
+                    )
+                continue
             candidates = match_asset(asset, cves, df)
             fresh_ids = {candidate["cve_id"] for candidate in candidates}
             stale = (
